@@ -12,7 +12,7 @@ interface Props extends ChartProps {
 }
 
 /** A cross-table with shaded cells; each selection's count shows in its colour. A click picks the cell. */
-export function Matrix({ datasets, sets, onChoose, rows, cols, measure, unit }: Props) {
+export function Matrix({ datasets, sets, onChoose, marks = [], rows, cols, measure, unit }: Props) {
   const rowKeys = categories(rows, datasets);
   const colKeys = categories(cols, datasets);
   const cell = (r: string, c: string) => datasets.filter((d) => rows.of(d).includes(r) && cols.of(d).includes(c));
@@ -42,6 +42,11 @@ export function Matrix({ datasets, sets, onChoose, rows, cols, measure, unit }: 
               const items = cell(r, c);
               const v = sum(items);
               const shade = v / max;
+              const ring = marks.find(
+                (mk) =>
+                  (mk.rule.type === 'cells' && mk.rule.rows === rows.key && mk.rule.cols === cols.key && mk.rule.cells.some(([a, b]) => a === r && b === c)) ||
+                  (mk.rule.type === 'cats' && ((mk.rule.dim === rows.key && mk.rule.values.includes(r)) || (mk.rule.dim === cols.key && mk.rule.values.includes(c)))),
+              );
               return (
                 <td key={c} className="p-0">
                   <button
@@ -64,6 +69,8 @@ export function Matrix({ datasets, sets, onChoose, rows, cols, measure, unit }: 
                     style={{
                       background: `color-mix(in oklab, var(--base-mark) ${Math.round(6 + shade * (sets.length ? 40 : 72))}%, transparent)`,
                       color: !sets.length && shade > 0.55 ? 'var(--background)' : undefined,
+                      outline: ring ? `2.5px ${ring.pending ? 'dashed' : 'solid'} ${ring.pending ? 'var(--foreground)' : ring.color}` : undefined,
+                      outlineOffset: 1,
                     }}
                   >
                     <span className="text-sm font-medium">{v ? fmt(v) : '0'}</span>

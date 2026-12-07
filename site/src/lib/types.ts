@@ -37,6 +37,17 @@ export interface Dataset {
   preprocessing: string[];
   copc_size_bytes: number | null;
   package: string;
+  /** From the live 3Dtrees catalogue (snapshots built with enrich_catalog.py). */
+  biome?: string | null;
+  ecoregion?: string | null;
+  country?: string | null;
+  admin_1?: string | null;
+  admin_2?: string | null;
+  location_source?: string | null;
+  product_types?: string[];
+  deliveries?: string[];
+  funders?: string[];
+  in_live_catalogue?: boolean;
   values: Record<string, number | null>;
   status: Record<string, string>;
 }

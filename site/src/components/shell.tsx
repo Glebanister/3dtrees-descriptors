@@ -19,8 +19,7 @@ import {
 } from '@/lib/selection';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { DatasetCard } from './dataset-card';
-import { SelectionList } from './selection-list';
+import { Inspector } from './inspector';
 
 export function Shell() {
   const { loading, error } = useExplore();
@@ -70,14 +69,9 @@ export function Shell() {
             <Outlet />
           )}
         </main>
-        {!loading && !error && (
-          <>
-            <DatasetCard />
-            <SelectionList />
-          </>
-        )}
         {right && !loading && !error && <SelectionsRail />}
       </div>
+      {!loading && !error && <Inspector />}
     </div>
   );
 }
@@ -162,7 +156,7 @@ function SelectionsRail() {
 }
 
 function SelectionCard({ ev }: { ev: Evaluated }) {
-  const { state, descriptors, setActive, updateSelection, removeSelection, openList, all } = useExplore();
+  const { state, descriptors, setActive, updateSelection, removeSelection, setInspect, all } = useExplore();
   const sel = ev.selection;
   const active = state?.active === sel.id;
   const setStep = (stepId: string, patch: Partial<{ paused: boolean; rule: Rule }>) =>
@@ -185,7 +179,13 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
           </div>
           <div className="text-[11px] text-muted-foreground">{active ? 'Active: new picks go here' : 'Click to make active'}</div>
         </div>
-        <RailIcon label="List its Datasets" onClick={() => openList(sel.id)}>
+        <RailIcon
+          label="List its Datasets"
+          onClick={(e) => {
+            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            setInspect({ x: r.left - 400, y: r.bottom + 4, title: `Selection ${sel.id}`, ids: [...ev.members], selection: sel.id });
+          }}
+        >
           <List className="size-4" />
         </RailIcon>
         <RailIcon label={sel.paused ? 'Show on charts' : 'Pause: hide from charts'} onClick={() => updateSelection(sel.id, (s) => ({ ...s, paused: !s.paused }))}>
@@ -234,14 +234,14 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
   );
 }
 
-function RailIcon({ label, onClick, children, small }: { label: string; onClick: () => void; children: ReactNode; small?: boolean }) {
+function RailIcon({ label, onClick, children, small }: { label: string; onClick: (e: React.MouseEvent) => void; children: ReactNode; small?: boolean }) {
   return (
     <button
       title={label}
       aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        onClick();
+        onClick(e);
       }}
       className={cn('shrink-0 rounded text-muted-foreground hover:bg-muted hover:text-foreground', small ? 'p-0.5' : 'p-1')}
     >

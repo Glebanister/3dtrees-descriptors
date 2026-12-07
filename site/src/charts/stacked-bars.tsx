@@ -19,7 +19,7 @@ const BASE = 'var(--base-mark)';
  * Horizontal bars, one per category, split by `color`. Each selection adds a thin bar
  * in its colour under the bar it shares.
  */
-export function StackedBars({ datasets, sets, onChoose, rows, color, measure, unit, normalize, top }: Props) {
+export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color, measure, unit, normalize, top }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const rowKeys = categories(rows, datasets, top);
@@ -60,10 +60,30 @@ export function StackedBars({ datasets, sets, onChoose, rows, color, measure, un
                   </>
                 ),
               });
+            const rowMarks = marks.filter(
+              (mk) =>
+                (mk.rule.type === 'cats' && mk.rule.dim === rows.key && mk.rule.values.includes(r)) ||
+                (mk.rule.type === 'cells' && mk.rule.rows === rows.key && mk.rule.cells.some(([a]) => a === r)),
+            );
             return (
               <g key={r} transform={`translate(0, ${i * rowH})`}>
+                {rowMarks.map((mk, mi) => (
+                  <rect
+                    key={mi}
+                    x={labelWidth - 4 - mi * 4}
+                    y={2}
+                    width={3}
+                    height={rowH - 4}
+                    fill={mk.pending ? 'none' : mk.color}
+                    stroke={mk.pending ? 'var(--foreground)' : 'none'}
+                    strokeDasharray={mk.pending ? '2 2' : undefined}
+                    pointerEvents="none"
+                  >
+                    <title>{mk.pending ? 'Being picked' : 'Picked here'}</title>
+                  </rect>
+                ))}
                 <text
-                  x={labelWidth - 8}
+                  x={labelWidth - 10 - rowMarks.length * 4}
                   y={12}
                   dy="0.35em"
                   textAnchor="end"

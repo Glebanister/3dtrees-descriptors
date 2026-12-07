@@ -2,7 +2,7 @@
 // rule, not a list of ids, so it means the same on a newer snapshot; only
 // hand-picked Datasets are stored as ids.
 
-import { DIMS, labelOf, type DimKey } from './dims';
+import { getDim, inCategory, labelOf, type DimKey } from './dims';
 import { fmtValue } from './format';
 import { methodCombo, PLATFORM_LABEL } from './meaning';
 import type { Dataset, DescriptorDef } from './types';
@@ -61,13 +61,10 @@ export function matches(rule: Rule, d: Dataset): boolean {
       return true;
     }
     case 'cats': {
-      const of = DIMS[rule.dim].of(d);
-      return of.some((c) => rule.values.includes(c));
+      return rule.values.some((v) => inCategory(rule.dim, v, d));
     }
     case 'cells': {
-      const rs = DIMS[rule.rows].of(d);
-      const cs = DIMS[rule.cols].of(d);
-      return rule.cells.some(([r, c]) => rs.includes(r) && cs.includes(c));
+      return rule.cells.some(([r, c]) => inCategory(rule.rows, r, d) && inCategory(rule.cols, c, d));
     }
     case 'range': {
       const v = d.values[rule.descriptor];
@@ -134,12 +131,12 @@ export function describe(rule: Rule, descriptors: DescriptorDef[]): string {
       return parts.length ? parts.join(' · ') : 'All Datasets';
     }
     case 'cats': {
-      const dim = DIMS[rule.dim];
+      const dim = getDim(rule.dim);
       return `${dim.label}: ${list(rule.values.map((v) => labelOf(dim, v)))}`;
     }
     case 'cells': {
-      const r = DIMS[rule.rows];
-      const c = DIMS[rule.cols];
+      const r = getDim(rule.rows);
+      const c = getDim(rule.cols);
       return list(rule.cells.map(([a, b]) => `${shortLabel(r.key, a)} · ${shortLabel(c.key, b)}`));
     }
     case 'range': {
@@ -156,7 +153,7 @@ export function describe(rule: Rule, descriptors: DescriptorDef[]): string {
 
 function shortLabel(dim: DimKey, v: string): string {
   if (dim === 'platform') return PLATFORM_LABEL[v]?.split(' ')[0] ?? v;
-  return labelOf(DIMS[dim], v);
+  return labelOf(getDim(dim), v);
 }
 
 function list(items: string[]): string {

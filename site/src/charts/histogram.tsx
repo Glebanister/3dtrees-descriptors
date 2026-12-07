@@ -61,6 +61,7 @@ export function Histogram({
   datasets,
   sets,
   onChoose,
+  marks = [],
   descriptor,
   value,
   unit = '',
@@ -76,7 +77,7 @@ export function Histogram({
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
-  const m = { l: 40, r: 8, t: 6, b: 22 };
+  const m = { l: 40, r: 8, t: 8, b: 22 };
 
   const usable = useMemo(() => histValues(datasets, value, log), [datasets, value, log]);
   const dom = domain ?? valueDomain(usable, value, log);
@@ -212,6 +213,32 @@ export function Histogram({
               </g>
             );
           })}
+          {marks.flatMap((mk, mi) =>
+            mk.rule.type === 'range' && mk.rule.descriptor === descriptor
+              ? mk.rule.ranges.map(([lo, hi], ri) => {
+                  // Where the pick is: a band over its range, with a bar along the top.
+                  const a = Math.max(xDom[0], integer ? lo - 0.5 : lo);
+                  const b = Math.min(xDom[1], integer ? hi + 0.5 : hi);
+                  if (!(b > a) || (log && a <= 0)) return null;
+                  const x0 = x(a);
+                  const x1 = x(b);
+                  return (
+                    <g key={`${mi}-${ri}`} pointerEvents="none">
+                      <rect x={x0} y={m.t} width={Math.max(2, x1 - x0)} height={height - m.b - m.t} fill={mk.pending ? 'var(--foreground)' : mk.color} fillOpacity={0.1} />
+                      <rect
+                        x={x0}
+                        y={m.t - 4}
+                        width={Math.max(2, x1 - x0)}
+                        height={3}
+                        fill={mk.pending ? 'none' : mk.color}
+                        stroke={mk.pending ? 'var(--foreground)' : 'none'}
+                        strokeDasharray={mk.pending ? '3 2' : undefined}
+                      />
+                    </g>
+                  );
+                })
+              : [],
+          )}
           {sets.map((s) => {
             // The selection's own histogram, as a stepped outline.
             let d = '';

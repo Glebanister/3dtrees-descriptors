@@ -51,6 +51,7 @@ export function HomePage() {
   /** A headline number per featured example: what you would learn first. */
   const HEADLINE: Record<string, string> = {
     'platform-location': `${pct(stats.tls, all.length)} TLS`,
+    'biome-platform': `${new Set(all.map((d) => d.biome).filter(Boolean)).size} biomes, ${pct(all.filter((d) => d.biome?.startsWith('Temperate') || d.biome?.startsWith('Boreal')).length, all.length)} temperate or boreal`,
     campaigns: `10 campaigns hold ${pct(top10, all.length)}`,
     map: `${fmtCount(located)} located Datasets`,
     density: ratio ? `TLS ${Math.round(ratio)}× denser than ULS` : 'Density by platform',

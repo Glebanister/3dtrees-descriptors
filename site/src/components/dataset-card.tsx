@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ExternalLink, MapPin, TriangleAlert, X } from 'lucide-react';
+import { ExternalLink, MapPin, TriangleAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { percentileOf, sortedValues } from '@/lib/data';
@@ -11,43 +11,26 @@ import { datasetWarnings } from '@/lib/quality';
 import { datasetUrl } from '@/lib/links';
 
 
-/** The card for one Dataset: who, what, its values against the snapshot, warnings, neighbours. */
-export function DatasetCard() {
-  const { state, byId, all, descriptors, openCard, openList, openPeek, evaluated, pick } = useExplore();
-  const d = state?.card != null ? byId.get(state.card) : undefined;
+/** One Dataset: who, what, its values against the snapshot, warnings, neighbours. */
+export function CardBody({ id, onOpen }: { id: number; onOpen: (id: number) => void }) {
+  const { state, byId, all, descriptors, evaluated, pick } = useExplore();
+  const d = byId.get(id);
 
   const sorted = useMemo(() => new Map(descriptors.map((x) => [x.id, sortedValues(all, x.id)])), [all, descriptors]);
   const neighbours = useMemo(() => (d ? nearest(d, all, descriptors, sorted, 5) : []), [d, all, descriptors, sorted]);
 
-  if (!state || state.card == null) return null;
-  if (!d) {
-    return (
-      <Drawer onClose={() => openCard(null)}>
-        <p className="text-sm text-muted-foreground">Dataset #{state.card} is not in this snapshot.</p>
-      </Drawer>
-    );
-  }
+  if (!d) return <p className="text-sm text-muted-foreground">Dataset #{id} is not in this snapshot.</p>;
 
   const categories = [...new Set(descriptors.map((x) => x.category))];
   const warnings = datasetWarnings(d);
   const memberOf = evaluated.filter((e) => e.members.has(d.id));
-  const active = evaluated.find((e) => e.selection.id === state.active);
+  const active = evaluated.find((e) => e.selection.id === state?.active);
 
   return (
-    <Drawer onClose={() => openCard(null)}>
-      {state.list && (
-        <button className="link text-xs" onClick={() => openList(state.list)}>
-          ← Back to the Datasets of selection {state.list}
-        </button>
-      )}
-      {state.peek && (
-        <button className="link text-xs" onClick={() => openPeek(state.peek!)}>
-          ← Back to {state.peek.title}
-        </button>
-      )}
+    <div className="space-y-4">
       <div className="space-y-1">
         <div className="text-xs text-muted-foreground">Dataset #{d.id}</div>
-        <h2 className="text-lg font-semibold leading-snug">{d.collection ?? d.title ?? 'Untitled'}</h2>
+        <h2 className="text-base font-semibold leading-snug">{d.collection ?? d.title ?? 'Untitled'}</h2>
         {d.collection && d.title && <div className="truncate text-xs text-muted-foreground">{d.title}</div>}
       </div>
 
@@ -138,6 +121,11 @@ export function DatasetCard() {
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">Record</summary>
         <dl className="mt-1.5 space-y-1 text-xs">
+          <Row k="Biome" v={d.biome} />
+          <Row k="Ecoregion" v={d.ecoregion} />
+          <Row k="Country, region" v={[d.country, d.admin_1, d.admin_2].filter(Boolean).join(', ') || null} />
+          <Row k="Products" v={d.product_types?.join(', ') || null} />
+          <Row k="Funders" v={d.funders?.join('; ') || null} />
           <Row k="Authors" v={d.authors} />
           <Row k="License" v={d.license} />
           <Row k="Sensor" v={d.sensor} />
@@ -158,7 +146,7 @@ export function DatasetCard() {
           <ul className="mt-1.5 space-y-0.5">
             {neighbours.map((n) => (
               <li key={n.id}>
-                <button className="link text-left text-xs" onClick={() => openCard(n.id)}>
+                <button className="link text-left text-xs" onClick={() => onOpen(n.id)}>
                   #{n.id} {n.collection ?? n.title}
                 </button>
               </li>
@@ -166,7 +154,7 @@ export function DatasetCard() {
           </ul>
         </div>
       )}
-    </Drawer>
+    </div>
   );
 }
 
@@ -185,20 +173,6 @@ function Row({ k, v }: { k: string; v: string | null | undefined }) {
       <dt className="text-muted-foreground">{k}</dt>
       <dd className="break-words">{v}</dd>
     </div>
-  );
-}
-
-function Drawer({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <aside
-      aria-label="Dataset card"
-      className="sticky top-12 h-[calc(100vh-3rem)] w-[360px] shrink-0 space-y-4 overflow-y-auto border-l bg-background p-5"
-    >
-      <button aria-label="Close the card" onClick={onClose} className="absolute top-4 right-4 rounded p-1 hover:bg-muted">
-        <X className="size-4" />
-      </button>
-      {children}
-    </aside>
   );
 }
 

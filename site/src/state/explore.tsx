@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSnapshot, useSnapshotList } from '@/lib/data';
+import { setupDims } from '@/lib/dims';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { defaultSpec, type ChartKind, type ChartSpec } from '@/lib/spec';
 import {
@@ -32,16 +33,24 @@ export interface ViewState {
   /** Edited specs of preset Views, by View key. */
   specs: Record<string, ChartSpec>;
   mine: MyView[];
-  card: number | null;
-  /** Whose Dataset list is open. */
-  list: SelectionId | null;
-  /** Datasets picked out of a chart to look at, without selecting them. */
-  peek?: Peek | null;
 }
 
-export interface Peek {
+/**
+ * The dropdown over the page: Datasets from a chart, a selection or one Dataset, with
+ * what you can do with them. Transient, so links do not carry it.
+ */
+export interface Inspect {
+  /** Where it opens, in viewport pixels. */
+  x: number;
+  y: number;
   title: string;
   ids: number[];
+  /** A chart pick: the dropdown can turn it into a selection step. */
+  pick?: { rule: Rule; view: string; viewTitle: string };
+  /** The Dataset whose card is showing. */
+  card?: number | null;
+  /** The selection being listed. */
+  selection?: SelectionId;
 }
 
 /** Where a pick goes: the active selection, a given one, or a new one. */
@@ -75,9 +84,10 @@ interface ExploreContext {
   addView: (kind: ChartKind) => string;
   unpin: (key: string) => void;
 
-  openCard: (id: number | null) => void;
-  openList: (id: SelectionId | null) => void;
-  openPeek: (p: Peek | null) => void;
+  inspect: Inspect | null;
+  setInspect: (i: Inspect | null) => void;
+  /** Open one Dataset's card at a point (or the middle of the screen). */
+  openCard: (id: number, at?: { x: number; y: number }) => void;
   restore: (s: ViewState) => void;
   setSnapshot: (id: string) => void;
 }
@@ -94,7 +104,7 @@ function readStored(): ViewState | null {
 }
 
 function fresh(snapshot: string, path: string): ViewState {
-  return { snapshot, path, selections: [], active: null, specs: {}, mine: [], card: null, list: null };
+  return { snapshot, path, selections: [], active: null, specs: {}, mine: [] };
 }
 
 export function ExploreProvider({ children }: { children: ReactNode }) {
@@ -102,6 +112,7 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [state, setState] = useState<ViewState | null>(null);
+  const [inspect, setInspect] = useState<Inspect | null>(null);
 
   // Start from this browser's last session, or the newest snapshot.
   useEffect(() => {
@@ -113,7 +124,7 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     }
     const stored = readStored();
     const known = new Set(list.data.snapshots.map((s) => s.id));
-    if (stored && known.has(stored.snapshot)) setState({ ...fresh(stored.snapshot, location.pathname), ...stored, path: location.pathname, card: null });
+    if (stored && known.has(stored.snapshot)) setState({ ...fresh(stored.snapshot, location.pathname), ...stored, path: location.pathname });
     else if (list.data.current) setState(fresh(list.data.current, location.pathname));
   }, [list.data, state, location.pathname]);
 
@@ -126,7 +137,12 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const snap = useSnapshot(state?.snapshot);
-  const all = useMemo(() => snap.data?.datasets ?? [], [snap.data]);
+  const all = useMemo(() => {
+    const ds = snap.data?.datasets ?? [];
+    // Descriptor bins depend on the snapshot: build them before anything reads a dim.
+    setupDims(ds, snap.data?.descriptors ?? []);
+    return ds;
+  }, [snap.data]);
   const byId = useMemo(() => new Map(all.map((d) => [d.id, d])), [all]);
   const evaluated = useMemo(() => (state ? state.selections.map((s) => evaluate(s, all)) : []), [state, all]);
   const shown = useMemo(() => evaluated.filter((e) => !e.selection.paused), [evaluated]);
@@ -182,7 +198,6 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
           ...s,
           selections,
           active: s.active === id ? (selections[0]?.id ?? null) : s.active,
-          list: s.list === id ? null : s.list,
         };
       }),
 
@@ -211,14 +226,15 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     },
     unpin: (key) => update((s) => ({ ...s, mine: s.mine.filter((m) => m.key !== key) })),
 
-    openCard: (id) => update((s) => ({ ...s, card: id })),
-    openList: (id) => update((s) => ({ ...s, list: id, peek: null, card: null })),
-    openPeek: (p) => update((s) => ({ ...s, peek: p, list: null, card: null })),
+    inspect,
+    setInspect,
+    openCard: (id, at) =>
+      setInspect({ x: at?.x ?? window.innerWidth / 2 - 200, y: at?.y ?? 80, title: `Dataset #${id}`, ids: [id], card: id }),
     restore: (s) => {
       setState({ ...fresh(s.snapshot, s.path), ...s });
       navigate(s.path || '/', { replace: true });
     },
-    setSnapshot: (id) => update((s) => ({ ...s, snapshot: id, card: null })),
+    setSnapshot: (id) => update((s) => ({ ...s, snapshot: id })),
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

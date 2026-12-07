@@ -60,8 +60,18 @@ export function choice(rule: Rule, ids: number[], label: string, e: { clientX: n
   return { rule, ids, label, x: e.clientX, y: e.clientY, widen: isWiden(e) };
 }
 
+/** A pick drawn on its chart: a step of a selection made here, or the pick being decided. */
+export interface Mark {
+  rule: Rule;
+  color: string;
+  /** Not a step yet: the dropdown for it is open. */
+  pending?: boolean;
+}
+
 /** What every chart gets besides its own settings. */
 export interface ChartProps {
+  /** Picks made in this chart, to show where they are. */
+  marks?: Mark[];
   datasets: Dataset[];
   /** Selections that are not paused, drawn on top of the Datasets. */
   sets: Evaluated[];

@@ -52,6 +52,17 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'matrix', rows: 'platform', cols: 'methods', measure: 'count' },
   },
   {
+    id: 'biome-platform',
+    short: 'Biome × platform',
+    title: 'Which kinds of forest, scanned how?',
+    howToRead: 'Each cell counts Datasets of one WWF biome scanned from one platform. Darker = more.',
+    example:
+      'If “Tropical & Subtropical Moist Broadleaf Forests” has a handful of TLS Datasets and no ULS, the Catalog barely sees rainforest, and never from above. Biomes come from the 3Dtrees catalogue, from each Dataset’s location.',
+    try: ['Which biome has the most drone data?', 'Select boreal forest: which countries and years is it?'],
+    hot: true,
+    spec: { kind: 'matrix', rows: 'biome', cols: 'platform', measure: 'count' },
+  },
+  {
     id: 'years',
     short: 'Acquisition year',
     title: 'When were they scanned?',
@@ -99,6 +110,14 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'bars', rows: 'collection', color: 'platform', measure: 'count', normalize: false, top: 15 },
   },
   {
+    id: 'countries',
+    short: 'Countries',
+    title: 'Which countries are the Datasets from?',
+    howToRead: 'Datasets per country, coloured by platform.',
+    example: 'If three countries hold half the Datasets, a model trained on the Catalog has mostly seen their forest management, species and terrain.',
+    spec: { kind: 'bars', rows: 'country', color: 'platform', measure: 'count', normalize: false, top: 20 },
+  },
+  {
     id: 'methods',
     short: 'Method outputs per platform',
     title: 'Which Datasets have Method outputs?',
@@ -134,6 +153,14 @@ export const PRESETS: Preset[] = [
     try: ['Select ULS: where in the world are they?', 'Which continents have no TLS at all?'],
     hot: true,
     spec: { kind: 'map', color: 'platform' },
+  },
+  {
+    id: 'map-biome',
+    short: 'Where, by biome',
+    title: 'Which biomes do the Datasets sample?',
+    howToRead: 'Located Datasets coloured by WWF biome.',
+    example: 'Clusters of one colour are single campaigns; a biome with one cluster is sampled at one site only, however many Datasets it has.',
+    spec: { kind: 'map', color: 'biome' },
   },
   {
     id: 'map-methods',

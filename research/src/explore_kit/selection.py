@@ -1,0 +1,82 @@
+"""Selections, as on the site (site/src/lib/selection.ts): up to three (A, B, C), each a
+chain of steps combined with AND. A step is a rule, so it means the same on a newer
+snapshot. Rules are the JSON the site stores in its links."""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from .dims import in_category
+
+COLORS = {"A": "#D55E00", "B": "#7B3FA0", "C": "#1B9E77"}
+
+
+def mask(df: pd.DataFrame, rule: dict) -> pd.Series:
+    t = rule["type"]
+    true = pd.Series(True, index=df.index)
+    if t == "filter":
+        m = true.copy()
+        if rule.get("platforms"):
+            m &= df["platform"].isin(rule["platforms"])
+        loc = rule.get("location", "all")
+        if loc == "verified":
+            m &= df["location_tier"] == "crs_verified_core"
+        elif loc == "located":
+            m &= df["location_tier"] != "no_location"
+        meth = rule.get("methods", "any")
+        if meth in ("both", "none"):
+            m &= df["method_combo"] == meth
+        elif meth == "has_segmentanytree":
+            m &= df["methods"].apply(lambda x: "segmentanytree" in x)
+        elif meth == "has_forestmamba":
+            m &= df["methods"].apply(lambda x: "forestmamba" in x)
+        return m
+    if t == "cats":
+        m = ~true
+        for v in rule["values"]:
+            m |= in_category(df, rule["dim"], v)
+        return m
+    if t == "cells":
+        m = ~true
+        for r, c in rule["cells"]:
+            m |= in_category(df, rule["rows"], r) & in_category(df, rule["cols"], c)
+        return m
+    if t == "range":
+        v = df[rule["descriptor"]]
+        m = ~true
+        for lo, hi in rule["ranges"]:
+            m |= (v >= lo) & (v <= hi)
+        return m.fillna(False)
+    if t == "box":
+        m = ~true
+        for w, s, e, n in rule["boxes"]:
+            m |= df["lon"].between(w, e) & df["lat"].between(s, n)
+        return m.fillna(False)
+    if t == "ids":
+        return df["id"].isin(rule["ids"])
+    raise ValueError(f"unknown rule type {t!r}")
+
+
+def selection_mask(df: pd.DataFrame, selection: dict) -> pd.Series:
+    """All unpaused steps of one selection, ANDed."""
+    m = pd.Series(True, index=df.index)
+    for step in selection["steps"]:
+        if not step.get("paused"):
+            m &= mask(df, step["rule"])
+    return m
+
+
+def apply_selections(df: pd.DataFrame, selections: list[dict]) -> pd.DataFrame:
+    """Adds in_A, in_B, ... (bool) and `selection`: the first unpaused selection a Dataset
+    is in, else "rest". Paused selections get a column but do not colour."""
+    df = df.copy()
+    shown = []
+    for sel in selections:
+        df[f"in_{sel['id']}"] = selection_mask(df, sel)
+        if not sel.get("paused"):
+            shown.append(sel["id"])
+    df["selection"] = "rest"
+    for sid in reversed(shown):
+        df.loc[df[f"in_{sid}"], "selection"] = sid
+    df.attrs["selections"] = shown
+    return df

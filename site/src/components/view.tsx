@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CircleHelp, Copy, ExternalLink, List, Maximize2, NotebookPen, Pin, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Copy, Maximize2, NotebookPen, Pin, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import type { Choice } from '@/charts/common';
+import type { Choice, Mark } from '@/charts/common';
 import { Histogram, histValues, valueDomain } from '@/charts/histogram';
 import { Matrix } from '@/charts/matrix';
 import { OutlierTable } from '@/charts/outliers';
 import { StackedBars } from '@/charts/stacked-bars';
 import { WorldMap } from '@/charts/world-map';
-import { categories, colorOf, DIM_KEYS, DIMS, labelOf, type DimKey } from '@/lib/dims';
+import { categories, colorOf, dimGroups, getDim, labelOf, type DimKey } from '@/lib/dims';
 import { download, slug, toMarimo } from '@/lib/export';
+import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, plural } from '@/lib/format';
-import { catalogUrl, datasetUrl } from '@/lib/links';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
-import { SELECTION_IDS, type Evaluated } from '@/lib/selection';
+import type { Evaluated } from '@/lib/selection';
 import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, preset as findPreset, sameSpec, type ChartSpec } from '@/lib/spec';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -39,7 +40,7 @@ interface Coverage {
 
 const area = (d: Dataset) => d.values.bbox_area_ha ?? 0;
 const one = () => 1;
-const dimLabel = (k: DimKey) => DIMS[k].label;
+const dimLabel = (k: DimKey) => getDim(k).label;
 
 /** Title, hints and spec of a View, whether an example or your own. */
 export function useViewInfo(viewKey: string) {
@@ -65,19 +66,23 @@ export function useViewInfo(viewKey: string) {
 
 /** One View: a chart spec drawn over the whole Catalog with the selections on top. */
 export function View({ viewKey, full, startOpen }: ViewProps) {
-  const { all, descriptors, shown, state, setSpec, resetSpec, pin, unpin, pick } = useExplore();
+  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, inspect, setInspect } = useExplore();
   const info = useViewInfo(viewKey);
   const { spec, title, mine, example } = info;
   const [open, setOpen] = useState(!!full || !!startOpen);
   const [pinned, setPinned] = useState(false);
-  const [menu, setMenu] = useState<Choice | null>(null);
   const [marimo, setMarimo] = useState(false);
 
   const onChoose = (c: Choice) => {
     if (c.widen) pick(viewKey, title, c.rule, 'widen');
-    else setMenu(c);
+    else setInspect({ x: c.x + 8, y: c.y + 8, title: `${c.label} · ${title}`, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
   };
-  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full);
+  // Where this chart's picks are: each selection's steps made here, and the one being decided.
+  const marks: Mark[] = [
+    ...shown.flatMap((e) => e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color }))),
+    ...(inspect?.pick?.view === viewKey ? [{ rule: inspect.pick.rule, color: 'var(--foreground)', pending: true }] : []),
+  ];
+  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks);
 
   return (
     <section className="rounded-xl border bg-card p-5">
@@ -128,7 +133,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
               {pinned ? <Check className="size-4" /> : <Pin className="size-4" />}
             </IconButton>
           )}
-          <IconButton label="Continue in a marimo notebook" onClick={() => setMarimo(true)}>
+          <IconButton label="Continue in marimo with a coding agent" onClick={() => setMarimo(true)}>
             <NotebookPen className="size-4" />
           </IconButton>
           {mine && (
@@ -155,92 +160,8 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
       )}
       {body.chart}
       <CoverageLine coverage={body.coverage} perSet={body.perSet} />
-      {menu && <PickMenu choice={menu} viewKey={viewKey} viewTitle={title} onClose={() => setMenu(null)} />}
-      <MarimoDialog
-        open={marimo}
-        onOpenChange={setMarimo}
-        title={title}
-        spec={spec}
-        snapshot={state?.snapshot ?? ''}
-        selections={state?.selections ?? []}
-        descriptors={descriptors}
-      />
+      <MarimoDialog open={marimo} onOpenChange={setMarimo} title={title} spec={spec} viewKey={viewKey} />
     </section>
-  );
-}
-
-/** What to do with Datasets clicked in a chart. */
-function PickMenu({ choice, viewKey, viewTitle, onClose }: { choice: Choice; viewKey: string; viewTitle: string; onClose: () => void }) {
-  const { state, evaluated, pick, openPeek, byId } = useExplore();
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [onClose]);
-  const active = evaluated.find((e) => e.selection.id === state?.active);
-  const others = evaluated.filter((e) => e !== active);
-  const free = SELECTION_IDS.find((id) => !evaluated.some((e) => e.selection.id === id));
-  const hasStep = (e: Evaluated) => e.selection.steps.some((s) => s.view === viewKey);
-  const datasets = choice.ids.map((id) => byId.get(id)).filter((d) => d !== undefined);
-  const catalog = datasets.length === 1 ? { url: datasetUrl(datasets[0].id), filters: ['this Dataset'] } : catalogUrl(datasets);
-  const go = (fn: () => void) => () => {
-    fn();
-    onClose();
-  };
-  const x = Math.min(choice.x, window.innerWidth - 300);
-  const y = Math.min(choice.y, window.innerHeight - 280);
-  const Item = ({ onClick, children, color }: { onClick: () => void; children: ReactNode; color?: string }) => (
-    <button onClick={onClick} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted">
-      {color ? <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} /> : null}
-      {children}
-    </button>
-  );
-  return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div role="menu" className="fixed z-50 w-72 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-lg" style={{ left: x, top: y }}>
-        <div className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{choice.label}</span> · {plural(choice.ids.length, 'Dataset')}
-        </div>
-        {active && (
-          <Item color={active.color} onClick={go(() => pick(viewKey, viewTitle, choice.rule, 'replace', active.selection.id))}>
-            {hasStep(active) ? `Replace ${active.selection.id}’s pick in this chart` : `Narrow selection ${active.selection.id} to these`}
-          </Item>
-        )}
-        {active && hasStep(active) && (
-          <Item color={active.color} onClick={go(() => pick(viewKey, viewTitle, choice.rule, 'widen', active.selection.id))}>
-            Add to {active.selection.id}’s pick here <span className="ml-auto text-[10px] text-muted-foreground">shift-click</span>
-          </Item>
-        )}
-        {others.map((e) => (
-          <Item key={e.selection.id} color={e.color} onClick={go(() => pick(viewKey, viewTitle, choice.rule, 'replace', e.selection.id))}>
-            Narrow selection {e.selection.id} to these
-          </Item>
-        ))}
-        {free && (
-          <Item onClick={go(() => pick(viewKey, viewTitle, choice.rule, 'replace', 'new'))}>
-            <Plus className="size-3.5" /> Start selection {free} with these
-          </Item>
-        )}
-        <div className="my-1 border-t" />
-        <Item onClick={go(() => openPeek({ title: `${choice.label} — ${viewTitle}`, ids: choice.ids }))}>
-          <List className="size-3.5" /> List the {plural(choice.ids.length, 'Dataset')}
-        </Item>
-        {catalog && (
-          <a
-            href={catalog.url}
-            target="_blank"
-            rel="noreferrer"
-            onClick={onClose}
-            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
-            title={datasets.length > 1 ? '3dtrees.earth cannot filter by a list of Datasets, so its catalog can show more' : undefined}
-          >
-            <ExternalLink className="size-3.5" /> Open on 3dtrees.earth
-            <span className="ml-auto truncate text-[10px] text-muted-foreground">{catalog.filters.join(', ')}</span>
-          </a>
-        )}
-      </div>
-    </>
   );
 }
 
@@ -269,66 +190,117 @@ function MarimoDialog({
   onOpenChange,
   title,
   spec,
-  snapshot,
-  selections,
-  descriptors,
+  viewKey,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
   spec: ChartSpec;
-  snapshot: string;
-  selections: Parameters<typeof toMarimo>[0]['selections'];
-  descriptors: DescriptorDef[];
+  viewKey: string;
 }) {
+  const { state } = useExplore();
+  const [link, setLink] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const file = `${slug(title)}.py`;
-  const live = selections.filter((s) => !s.paused);
+  const live = (state?.selections ?? []).filter((s) => !s.paused);
+
+  // A link that carries this View: the kit turns it into a notebook.
+  useEffect(() => {
+    if (!open || !state) return;
+    setLink(null);
+    saveView({ ...state, export: { viewKey, title, spec } })
+      .then((id) => setLink(`${window.location.origin}/v/${id}`))
+      .catch((e) => setErr((e as Error).message));
+  }, [open, state, viewKey, title, spec]);
+
+  const ask = live.length >= 2
+    ? `In notebooks/${file}, how do selections ${live.length === 2 ? live.map((s) => s.id).join(' and ') : `${live.slice(0, -1).map((s) => s.id).join(', ')} and ${live[live.length - 1].id}`} differ? Compare every descriptor within each platform and tell me what stands out, with the caveats.`
+    : live.length === 1
+      ? `In notebooks/${file}, what makes selection ${live[0].id} different from the rest of its platform? Check whether it is one Collection or many.`
+      : `In notebooks/${file}, what explains the shape of this chart? Look at the outliers and the Collections behind them.`;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Take this View further in marimo</DialogTitle>
+          <DialogTitle>Continue this research in marimo, with a coding agent</DialogTitle>
           <DialogDescription className="leading-relaxed">
-            The site answers the questions we thought of. In a notebook you can ask your own: join other data, fit a model,
-            plot anything. You get a ready-made start: this chart, the same data, and your selections.
+            The site answers the questions we thought of. Your own questions need code: join other data, test an idea, fit a
+            model. You get a notebook that starts where you are now, and an agent that already knows 3Dtrees: the Catalog,
+            platforms, Methods, descriptors and their caveats.
           </DialogDescription>
         </DialogHeader>
-        <ul className="space-y-1 text-sm">
-          <li>
-            • Loads snapshot <span className="font-mono text-xs">{snapshot}</span> from this site into a pandas table, one row per
-            Dataset.
-          </li>
-          <li>
-            • {live.length ? `Selections ${live.map((s) => s.id).join(', ')} become columns ${live.map((s) => `in_${s.id}`).join(', ')}, built from the same rules.` : 'No selections yet: make some first and they come along as in_A, in_B columns.'}
-          </li>
-          <li>• Redraws “{title}” in Altair, ready to change.</li>
-        </ul>
-        <div className="space-y-3 text-sm">
-          <div>
-            <div className="mb-1 font-medium">1. Install uv, once</div>
-            <p className="mb-1 text-xs text-muted-foreground">uv runs the notebook with its packages (marimo, pandas, Altair), without touching your Python.</p>
-            <CopyLine text="curl -LsSf https://astral.sh/uv/install.sh | sh" />
+
+        <div className="grid grid-cols-3 gap-2 text-xs">
+          <div className="rounded-md bg-muted/60 p-2">
+            <div className="font-medium text-foreground">Same data</div>
+            Snapshot <span className="font-mono">{state?.snapshot}</span>, one row per Dataset.
           </div>
-          <div>
-            <div className="mb-1 font-medium">2. Download the notebook</div>
+          <div className="rounded-md bg-muted/60 p-2">
+            <div className="font-medium text-foreground">Your selections</div>
+            {live.length ? `${live.map((s) => s.id).join(', ')} as columns in_${live.map((s) => s.id).join(', in_')}, same rules.` : 'None yet; any you make come along.'}
+          </div>
+          <div className="rounded-md bg-muted/60 p-2">
+            <div className="font-medium text-foreground">This chart</div>“{title}”, ready to change, plus every descriptor per selection.
+          </div>
+        </div>
+
+        <div className="space-y-3 text-sm">
+          <Step n={1} title="Once: get the research kit">
+            <p className="mb-1 text-xs text-muted-foreground">
+              Needs <a className="link" href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a> and
+              access to the 3dtrees-descriptors repository. <span className="font-mono">AGENTS.md</span> in it briefs the agent.
+            </p>
+            <CopyLine text="git clone git@github.com:Glebanister/3dtrees-descriptors.git && cd 3dtrees-descriptors/research && uv sync" />
+          </Step>
+          <Step n={2} title="Make the notebook from this View">
+            {link ? <CopyLine text={`uv run explore-notebook ${link} --name ${slug(title)}`} /> : <p className="text-xs text-muted-foreground">{err ?? 'Saving a link to this View…'}</p>}
+          </Step>
+          <Step n={3} title="Open it; it reloads whenever the agent edits it">
+            <CopyLine text={`uv run marimo edit --watch notebooks/${file}`} />
+          </Step>
+          <Step n={4} title="Ask your coding agent, in research/ in another terminal">
+            <CopyLine text="claude" />
+            <p className="mt-1 mb-1 text-xs text-muted-foreground">Then ask, for example:</p>
+            <CopyLine text={ask} />
+            <p className="mt-1 text-xs text-muted-foreground">
+              Other agents work too: they read the same <span className="font-mono">AGENTS.md</span>.
+            </p>
+          </Step>
+        </div>
+
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">Only the notebook, without the repository</summary>
+          <div className="mt-2 space-y-2">
+            <p>It installs the kit from the repository by itself (needs your GitHub SSH key), but there is no agent briefing.</p>
             <Button
               size="sm"
-              onClick={() => download(file, toMarimo({ title, spec, snapshot, origin: window.location.origin, selections, descriptors }), 'text/x-python')}
+              variant="outline"
+              onClick={() => state && download(file, toMarimo({ title, spec, snapshot: state.snapshot, selections: state.selections, link: link ?? undefined }), 'text/x-python')}
             >
               <NotebookPen className="size-3.5" /> Download {file}
             </Button>
-          </div>
-          <div>
-            <div className="mb-1 font-medium">3. Open it</div>
             <CopyLine text={`uvx marimo edit --sandbox ~/Downloads/${file}`} />
-            <p className="mt-1 text-xs text-muted-foreground">
-              marimo opens in your browser. Keep this site running: the notebook reads its data from {window.location.origin}.
-              Later changes to your selections here do not reach the notebook; download again to refresh them.
-            </p>
           </div>
-        </div>
+        </details>
+        <p className="text-xs text-muted-foreground">
+          Keep this site running: the notebook reads its data from it. Selections you change here later do not reach the notebook;
+          make it again.
+        </p>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">{n}</span>
+      <div className="min-w-0 flex-1">
+        <div className="mb-1 font-medium">{title}</div>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -380,7 +352,7 @@ function missingReasons(ds: Dataset[], descriptor: string, log: boolean): [strin
 function dimMissing(ds: Dataset[], keys: (DimKey | null)[]): [string, number][] {
   return keys
     .filter((k): k is DimKey => !!k)
-    .map((k) => [DIMS[k].missing, ds.filter((d) => !DIMS[k].of(d).length).length] as [string, number]);
+    .map((k) => [getDim(k).missing, ds.filter((d) => !getDim(k).of(d).length).length] as [string, number]);
 }
 
 function useViewBody(
@@ -390,6 +362,7 @@ function useViewBody(
   sets: Evaluated[],
   onChoose: (c: Choice) => void,
   full: boolean,
+  marks: Mark[],
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
   const [outlierScope, setOutlierScope] = useState<'sets' | 'all'>('sets');
   const shownIn = (ids: Set<number>) =>
@@ -412,7 +385,7 @@ function useViewBody(
       spec.kind === 'outliers'
         ? findOutliers(all, descriptors, {
             descriptor: spec.descriptor,
-            baseline: spec.baseline ? (d) => DIMS[spec.baseline!].of(d)[0] ?? '' : () => 'all',
+            baseline: spec.baseline ? (d) => getDim(spec.baseline!).of(d)[0] ?? '' : () => 'all',
             threshold: spec.threshold,
           })
         : null,
@@ -422,19 +395,19 @@ function useViewBody(
   const total = all.length;
   switch (spec.kind) {
     case 'matrix': {
-      const rows = DIMS[spec.rows];
-      const cols = DIMS[spec.cols];
+      const rows = getDim(spec.rows);
+      const cols = getDim(spec.cols);
       const ok = all.filter((d) => rows.of(d).length && cols.of(d).length);
       const noArea = spec.measure === 'area' ? all.filter((d) => !d.values.bbox_area_ha).length : 0;
       return {
-        chart: <Matrix datasets={all} sets={sets} onChoose={onChoose} rows={rows} cols={cols} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} />,
+        chart: <Matrix datasets={all} sets={sets} onChoose={onChoose} marks={marks} rows={rows} cols={cols} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} />,
         coverage: { shown: ok.length - noArea, total, missing: [...dimMissing(all, [spec.rows, spec.cols]), ['without an area (count as 0 ha)', noArea]] },
         perSet: shownIn(new Set(ok.map((d) => d.id))),
       };
     }
     case 'bars': {
-      const rows = DIMS[spec.rows];
-      const color = spec.color ? DIMS[spec.color] : null;
+      const rows = getDim(spec.rows);
+      const color = spec.color ? getDim(spec.color) : null;
       const keys = new Set(categories(rows, all, spec.top));
       const ok = all.filter((d) => rows.of(d).some((c) => keys.has(c)));
       const all_keys = categories(rows, all).length;
@@ -444,7 +417,7 @@ function useViewBody(
           <>
             <DimLegend dim={spec.color} datasets={all} sets={sets} />
             <div className="mt-2">
-              <StackedBars datasets={all} sets={sets} onChoose={onChoose} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
+              <StackedBars datasets={all} sets={sets} onChoose={onChoose} marks={marks} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
             </div>
           </>
         ),
@@ -463,7 +436,7 @@ function useViewBody(
       const log = spec.log;
       const usable = histValues(all, value, log);
       const domain = valueDomain(usable, value, log);
-      const color = spec.color ? DIMS[spec.color] : null;
+      const color = spec.color ? getDim(spec.color) : null;
       const colorKeys = color ? categories(color, all) : [];
       const groupProps = color
         ? {
@@ -474,7 +447,7 @@ function useViewBody(
         : {};
       let chart: ReactNode;
       if (spec.facet) {
-        const facet = DIMS[spec.facet];
+        const facet = getDim(spec.facet);
         const keys = categories(facet, usable, 12);
         chart = (
           <div className={cn('grid gap-x-6 gap-y-4', full ? 'grid-cols-2' : 'grid-cols-2')}>
@@ -494,7 +467,7 @@ function useViewBody(
                   <Histogram
                     datasets={ds}
                     sets={sets}
-                    onChoose={onChoose}
+                    onChoose={onChoose} marks={marks}
                     descriptor={spec.descriptor}
                     value={value}
                     unit={desc?.unit}
@@ -513,7 +486,7 @@ function useViewBody(
         chart = (
           <>
             <DimLegend dim={spec.color} datasets={all} sets={sets} />
-            <Histogram datasets={usable} sets={sets} onChoose={onChoose} descriptor={spec.descriptor} value={value} unit={desc?.unit} log={log} domain={domain} bins={spec.bins} height={full ? 260 : 170} {...groupProps} />
+            <Histogram datasets={usable} sets={sets} onChoose={onChoose} marks={marks} descriptor={spec.descriptor} value={value} unit={desc?.unit} log={log} domain={domain} bins={spec.bins} height={full ? 260 : 170} {...groupProps} />
           </>
         );
       }
@@ -526,7 +499,7 @@ function useViewBody(
     case 'map': {
       const located = all.filter((d) => d.lon != null && d.lat != null);
       return {
-        chart: <WorldMap datasets={all} sets={sets} onChoose={onChoose} color={DIMS[spec.color]} />,
+        chart: <WorldMap datasets={all} sets={sets} onChoose={onChoose} marks={marks} color={getDim(spec.color)} />,
         coverage: { shown: located.length, total, missing: [['without a location (local coordinates)', total - located.length]] },
         perSet: shownIn(new Set(located.map((d) => d.id))),
       };
@@ -554,11 +527,11 @@ function useViewBody(
         <span />
       );
       return {
-        chart: <OutlierTable outliers={rows} descriptors={descriptors} baseline={spec.baseline} limit={spec.limit} sets={sets} onChoose={onChoose} header={header} />,
+        chart: <OutlierTable outliers={rows} descriptors={descriptors} baseline={spec.baseline} limit={spec.limit} sets={sets} onChoose={onChoose} marks={marks} header={header} />,
         coverage: {
           shown: inSets ? sets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked,
           total: inSets ? sets.reduce((n, s) => n + s.members.size, 0) : total,
-          missing: [[spec.baseline ? `in a ${DIMS[spec.baseline].label.toLowerCase()} group with under ${MIN_GROUP} values, too few to judge` : `without a value${desc ? ` for ${desc.label}` : ''}`, (inSets ? sets.reduce((n, s) => n + s.members.size, 0) : total) - (inSets ? sets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked)]],
+          missing: [[spec.baseline ? `in a ${getDim(spec.baseline).label.toLowerCase()} group with under ${MIN_GROUP} values, too few to judge` : `without a value${desc ? ` for ${desc.label}` : ''}`, (inSets ? sets.reduce((n, s) => n + s.members.size, 0) : total) - (inSets ? sets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked)]],
           note: `${plural(rows.length, 'outlier value')} beyond ${spec.threshold} robust deviations${rows.length > spec.limit ? `; the ${spec.limit} strongest listed` : ''}. “Typical” is judged against the whole Catalog.`,
         },
         perSet: sets.length ? (
@@ -576,7 +549,7 @@ function useViewBody(
 }
 
 function DimLegend({ dim, datasets, sets }: { dim: DimKey | null; datasets: Dataset[]; sets: Evaluated[] }) {
-  const d = dim ? DIMS[dim] : null;
+  const d = dim ? getDim(dim) : null;
   const keys = d ? categories(d, datasets, 10) : [];
   if (!keys.length && !sets.length) return null;
   return (
@@ -611,16 +584,55 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 const selectCls = 'h-8 rounded-md border bg-background px-2 text-sm text-foreground';
 
 function DimSelect({ value, onChange, allowNone, label }: { value: DimKey | null; onChange: (v: DimKey | null) => void; allowNone?: string; label: string }) {
+  const [open, setOpen] = useState(false);
+  const { all } = useExplore();
+  const count = (k: DimKey) => {
+    const dim = getDim(k);
+    let n = 0;
+    for (const d of all) if (dim.of(d).length) n++;
+    return n;
+  };
+  const choose = (v: DimKey | null) => {
+    onChange(v);
+    setOpen(false);
+  };
   return (
     <Field label={label}>
-      <select className={selectCls} value={value ?? ''} onChange={(e) => onChange((e.target.value || null) as DimKey | null)}>
-        {allowNone && <option value="">{allowNone}</option>}
-        {DIM_KEYS.map((k) => (
-          <option key={k} value={k}>
-            {DIMS[k].label}
-          </option>
-        ))}
-      </select>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger className={cn(selectCls, 'flex min-w-36 items-center justify-between gap-2 text-left')}>
+          <span className="truncate">{value ? getDim(value).label : allowNone}</span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 p-0">
+          <Command>
+            <CommandInput placeholder="Search features…" />
+            <CommandList className="max-h-96">
+              <CommandEmpty>No feature matches.</CommandEmpty>
+              {allowNone && (
+                <CommandGroup>
+                  <CommandItem value={allowNone} onSelect={() => choose(null)}>
+                    {allowNone}
+                  </CommandItem>
+                </CommandGroup>
+              )}
+              {dimGroups().map((g) => (
+                <CommandGroup key={g.group} heading={g.group}>
+                  {g.keys.map((k) => {
+                    const dim = getDim(k);
+                    return (
+                      <CommandItem key={k} value={`${dim.label} ${g.group}`} onSelect={() => choose(k)} title={dim.help}>
+                        <span className="flex-1 truncate">{dim.label}</span>
+                        <span className="text-[10px] text-muted-foreground tabular-nums">{fmtCount(count(k))}</span>
+                        {k === value && <Check className="size-3.5" />}
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              ))}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
     </Field>
   );
 }

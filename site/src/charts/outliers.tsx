@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { DIMS, type DimKey } from '@/lib/dims';
+import { getDim, type DimKey } from '@/lib/dims';
 import { fmtValue, plural } from '@/lib/format';
 import type { Outlier } from '@/lib/quality';
 import type { DescriptorDef } from '@/lib/types';
@@ -41,19 +41,19 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
             <tr>
               <th className="w-8" />
               <th className="py-1 font-medium">Dataset</th>
-              <th className="font-medium">{baseline ? DIMS[baseline].label : 'Platform'}</th>
+              <th className="font-medium">{baseline ? getDim(baseline).label : 'Platform'}</th>
               <th className="font-medium">Descriptor</th>
               <th className="text-right font-medium">Value</th>
-              <th className="text-right font-medium">Typical {baseline ? `for the ${DIMS[baseline].label.toLowerCase()}` : 'overall'}</th>
+              <th className="text-right font-medium">Typical {baseline ? `for the ${getDim(baseline).label.toLowerCase()}` : 'overall'}</th>
               <th className="w-8" />
             </tr>
           </thead>
           <tbody>
             {outliers.slice(0, limit).map((o) => {
               const desc = descriptors.find((x) => x.id === o.descriptor);
-              const group = baseline ? (DIMS[baseline].of(o.dataset)[0] ?? '–') : o.dataset.platform;
+              const group = baseline ? (getDim(baseline).of(o.dataset)[0] ?? '–') : o.dataset.platform;
               return (
-                <tr key={`${o.dataset.id}-${o.descriptor}`} onClick={() => openCard(o.dataset.id)} title="Click for the card" className="cursor-pointer border-t hover:bg-muted/50">
+                <tr key={`${o.dataset.id}-${o.descriptor}`} onClick={(e) => openCard(o.dataset.id, { x: e.clientX, y: e.clientY })} title="Click for the card" className="cursor-pointer border-t hover:bg-muted/50">
                   <td>
                     <span className="flex gap-0.5">
                       {sets

@@ -32,7 +32,7 @@ const GREY = '#9ca3af';
  * their selection's colour, the rest fade. Approximate locations are hollow. Scroll or use the buttons to
  * zoom, drag to pan; in select mode (or with shift) drag a box to pick an area.
  */
-export function WorldMap({ datasets, sets, onChoose, color }: ChartProps & { color: Dim }) {
+export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartProps & { color: Dim }) {
   const { openCard } = useExplore();
   const colorKeys = useMemo(() => categories(color, datasets), [color, datasets]);
   const fill = (d: Dataset): string => {
@@ -204,7 +204,7 @@ export function WorldMap({ datasets, sets, onChoose, color }: ChartProps & { col
                   onMouseDown={(e) => mode === 'pan' && !e.shiftKey && e.stopPropagation()}
                   onClick={(e) => {
                     if (e.metaKey || e.ctrlKey) onChoose({ ...choice({ type: 'ids', ids: [d.id] }, [d.id], `#${d.id}`, e), widen: true });
-                    else openCard(d.id);
+                    else openCard(d.id, { x: e.clientX + 8, y: e.clientY + 8 });
                   }}
                   onMouseMove={(e) =>
                     !box &&
@@ -234,6 +234,32 @@ export function WorldMap({ datasets, sets, onChoose, color }: ChartProps & { col
                 />
               );
             })}
+            {marks.flatMap((mk, mi) =>
+              mk.rule.type === 'box'
+                ? mk.rule.boxes.map(([w, so, e, n], bi) => {
+                    // The lon/lat box, traced along its edges through the projection.
+                    const ring: [number, number][] = [];
+                    for (let i = 0; i <= 16; i++) ring.push([w + ((e - w) * i) / 16, n]);
+                    for (let i = 0; i <= 16; i++) ring.push([e, n - ((n - so) * i) / 16]);
+                    for (let i = 0; i <= 16; i++) ring.push([e - ((e - w) * i) / 16, so]);
+                    for (let i = 0; i <= 16; i++) ring.push([w, so + ((n - so) * i) / 16]);
+                    const pts = ring.map((p) => projection(p)).filter((p): p is [number, number] => !!p);
+                    return (
+                      <polygon
+                        key={`${mi}-${bi}`}
+                        points={pts.map((p) => p.join(',')).join(' ')}
+                        fill={mk.pending ? 'var(--foreground)' : mk.color}
+                        fillOpacity={0.06}
+                        stroke={mk.pending ? 'var(--foreground)' : mk.color}
+                        strokeWidth={2}
+                        strokeDasharray={mk.pending ? '5 4' : undefined}
+                        vectorEffect="non-scaling-stroke"
+                        pointerEvents="none"
+                      />
+                    );
+                  })
+                : [],
+            )}
           </g>
           {box && (
             <rect

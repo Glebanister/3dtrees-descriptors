@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Check, Link2, Moon, Sun, Trees, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -9,10 +9,12 @@ import { PLATFORM_COLOR, PLATFORMS, SELECTED_COLOR } from '@/lib/meaning';
 import { cn } from '@/lib/utils';
 import { useExplore, type LocationScope, type MethodScope } from '@/state/explore';
 import { DatasetCard } from './dataset-card';
+import { SelectionList } from './selection-list';
 
-export const PAGES: { path: string; label: string; ready: boolean }[] = [
+/** `scoped`: the page's charts follow the scope bar, so it shows there. */
+export const PAGES: { path: string; label: string; ready: boolean; scoped?: boolean }[] = [
   { path: '/', label: 'Home', ready: true },
-  { path: '/catalog', label: 'Catalog', ready: true },
+  { path: '/catalog', label: 'Catalog', ready: true, scoped: true },
   { path: '/descriptors', label: 'Descriptors', ready: false },
   { path: '/clusters', label: 'Clusters', ready: false },
   { path: '/methods', label: 'Methods', ready: false },
@@ -21,12 +23,15 @@ export const PAGES: { path: string; label: string; ready: boolean }[] = [
 ];
 
 export function Shell() {
-  const { loading, error, state } = useExplore();
+  const { loading, error, state, selected } = useExplore();
+  const { pathname } = useLocation();
+  const scoped = PAGES.find((p) => p.path === pathname)?.scoped ?? false;
+  const drawer = state?.card != null || (state?.listOpen && selected.size > 0);
   return (
-    <div className={cn('min-h-screen', state?.card != null && 'pr-[400px]')}>
+    <div className={cn('min-h-screen', drawer && 'pr-[400px]')}>
       <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
         <div className="flex h-12 items-center gap-6 px-6">
-          <NavLink to="/" className="flex items-center gap-2 font-semibold">
+          <NavLink to="/" className="flex shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
             <Trees className="size-5" /> 3Dtrees Explore
           </NavLink>
           <nav className="flex items-center gap-1 text-sm">
@@ -57,7 +62,7 @@ export function Shell() {
             <ThemeToggle />
           </div>
         </div>
-        {!loading && !error && <ScopeBar />}
+        {!loading && !error && scoped && <ScopeBar />}
       </header>
       {!loading && !error && <SnapshotBanner />}
       <main className="px-6 py-6">
@@ -70,12 +75,13 @@ export function Shell() {
         )}
       </main>
       <DatasetCard />
+      <SelectionList />
     </div>
   );
 }
 
 function ScopeBar() {
-  const { state, all, scoped, selected, setScope, clearSelection } = useExplore();
+  const { state, all, scoped, selected, setScope, clearSelection, setListOpen } = useExplore();
   if (!state) return null;
   const { scope } = state;
   const togglePlatform = (p: string) => {
@@ -141,6 +147,9 @@ function ScopeBar() {
             />
             only these
           </label>
+          <button className="link text-xs" onClick={() => setListOpen(true)}>
+            list
+          </button>
           <button aria-label="Clear the selection" onClick={clearSelection} className="rounded-full hover:bg-muted">
             <X className="size-3.5" />
           </button>

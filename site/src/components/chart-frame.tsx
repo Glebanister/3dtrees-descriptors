@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { fmtCount } from '@/lib/format';
 
 interface ChartFrameProps {
   id?: string;
@@ -11,14 +12,23 @@ interface ChartFrameProps {
   howToRead: string;
   /** A worked example, behind the (?). */
   example?: ReactNode;
-  /** What the chart leaves out, e.g. "91 Datasets without location are not shown". */
-  missing?: string | null;
+  /** How many Datasets in scope the chart shows, and why the rest are missing. Every chart says it. */
+  coverage: Coverage;
   controls?: ReactNode;
   className?: string;
   children: ReactNode;
 }
 
-export function ChartFrame({ id, title, howToRead, example, missing, controls, className, children }: ChartFrameProps) {
+export interface Coverage {
+  shown: number;
+  total: number;
+  /** Why Datasets are missing: [reason, count]; zero counts are left out. */
+  missing?: [string, number][];
+  /** Anything else left out on purpose, e.g. smaller collections. */
+  note?: string;
+}
+
+export function ChartFrame({ id, title, howToRead, example, coverage, controls, className, children }: ChartFrameProps) {
   return (
     <section id={id} className={cn('scroll-mt-28 rounded-xl border bg-card p-5', className)}>
       <div className="mb-3 flex items-start justify-between gap-4">
@@ -42,8 +52,24 @@ export function ChartFrame({ id, title, howToRead, example, missing, controls, c
         {controls && <div className="flex shrink-0 items-center gap-2">{controls}</div>}
       </div>
       {children}
-      {missing && <p className="mt-3 text-xs text-muted-foreground">Not shown: {missing}</p>}
+      <CoverageLine coverage={coverage} />
     </section>
+  );
+}
+
+function CoverageLine({ coverage: { shown, total, missing = [], note } }: { coverage: Coverage }) {
+  const reasons = missing.filter(([, n]) => n > 0);
+  const complete = shown >= total;
+  return (
+    <p className="mt-3 flex flex-wrap gap-x-1 text-xs text-muted-foreground">
+      <span className={complete ? undefined : 'font-medium text-amber-700 dark:text-amber-500'}>
+        {complete ? `All ${fmtCount(total)} Datasets in scope shown.` : `${fmtCount(shown)} of ${fmtCount(total)} Datasets in scope shown.`}
+      </span>
+      {reasons.length > 0 && (
+        <span>Not computed or missing: {reasons.map(([r, n]) => `${fmtCount(n)} ${r}`).join('; ')}.</span>
+      )}
+      {note && <span>{note}</span>}
+    </p>
   );
 }
 

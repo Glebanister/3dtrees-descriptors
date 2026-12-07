@@ -25,6 +25,8 @@ export interface ViewState {
   /** Controls of each page, keyed by page. */
   page: Record<string, Record<string, unknown>>;
   card: number | null;
+  /** The list of selected Datasets is open. */
+  listOpen?: boolean;
 }
 
 export const DEFAULT_SCOPE: Scope = { platforms: [], location: 'all', methods: 'any', onlySelection: false };
@@ -44,6 +46,9 @@ interface ExploreContext {
   error: Error | null;
   setScope: (patch: Partial<Scope>) => void;
   setSelection: (ids: number[], mode?: 'replace' | 'add' | 'toggle') => void;
+  /** Select a block of a chart and open the list of its Datasets. */
+  selectBlock: (ids: number[], mode?: 'replace' | 'add') => void;
+  setListOpen: (open: boolean) => void;
   clearSelection: () => void;
   openCard: (id: number | null) => void;
   setPageControl: (page: string, key: string, value: unknown) => void;
@@ -139,7 +144,14 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
         else ids.forEach((i) => (next.has(i) ? next.delete(i) : next.add(i)));
         return { ...s, selection: [...next] };
       }),
-    clearSelection: () => update((s) => ({ ...s, selection: [], scope: { ...s.scope, onlySelection: false } })),
+    selectBlock: (ids, mode = 'replace') =>
+      update((s) => {
+        const selection = mode === 'add' ? [...new Set([...s.selection, ...ids])] : ids;
+        return { ...s, selection, listOpen: true, card: null };
+      }),
+    setListOpen: (open) => update((s) => ({ ...s, listOpen: open })),
+    clearSelection: () =>
+      update((s) => ({ ...s, selection: [], listOpen: false, scope: { ...s.scope, onlySelection: false } })),
     openCard: (id) => update((s) => ({ ...s, card: id })),
     setPageControl: (page, key, v) =>
       update((s) => ({ ...s, page: { ...s.page, [page]: { ...(s.page[page] ?? {}), [key]: v } } })),

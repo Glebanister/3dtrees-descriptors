@@ -8,8 +8,8 @@ import { LOCATION_HELP, LOCATION_LABEL, METHOD_LABEL, PLATFORM_COLOR, PLATFORM_L
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { useExplore } from '@/state/explore';
 import { datasetWarnings } from '@/lib/quality';
+import { datasetUrl } from '@/lib/links';
 
-const WEBSITE = 'https://3dtrees.earth';
 
 /** The card for one Dataset: who, what, its values against the snapshot, warnings, neighbours. */
 export function DatasetCard() {
@@ -34,6 +34,11 @@ export function DatasetCard() {
 
   return (
     <Drawer onClose={() => openCard(null)}>
+      {state.listOpen && selected.size > 0 && (
+        <button className="link text-xs" onClick={() => openCard(null)}>
+          ← Back to the {selected.size} selected
+        </button>
+      )}
       <div className="space-y-1">
         <div className="text-xs text-muted-foreground">Dataset #{d.id}</div>
         <h2 className="text-lg font-semibold leading-snug">{d.collection ?? d.title ?? 'Untitled'}</h2>
@@ -55,8 +60,8 @@ export function DatasetCard() {
 
       <div className="flex flex-wrap gap-2">
         <Button asChild size="sm">
-          <a href={`${WEBSITE}/datasets/${d.id}`} target="_blank" rel="noreferrer">
-            Open on 3dtrees.earth <ExternalLink className="size-3.5" />
+          <a href={datasetUrl(d.id)} target="_blank" rel="noreferrer">
+            Open in the 3dtrees.earth viewer <ExternalLink className="size-3.5" />
           </a>
         </Button>
         <Button

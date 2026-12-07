@@ -32,7 +32,7 @@ interface Props {
 
 /** Horizontal stacked bars. Every segment is clickable and selects its Datasets. */
 export function StackedBars({ rows, measure = () => 1, unit = 'Datasets', normalize = false, labelWidth = 150 }: Props) {
-  const { selected, setSelection } = useExplore();
+  const { selected, selectBlock } = useExplore();
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
 
@@ -75,7 +75,7 @@ export function StackedBars({ rows, measure = () => 1, unit = 'Datasets', normal
                       fill={seg.color}
                       opacity={selected.size ? 0.45 : 0.9}
                       className="cursor-pointer hover:opacity-100"
-                      onClick={(e) => setSelection(seg.datasets.map((d) => d.id), selectMode(e))}
+                      onClick={(e) => selectBlock(seg.datasets.map((d) => d.id), selectMode(e))}
                       onMouseMove={(e) =>
                         setTip({
                           ...localPoint(e, ref.current),

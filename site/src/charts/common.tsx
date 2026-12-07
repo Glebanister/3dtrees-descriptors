@@ -43,4 +43,4 @@ export function selectMode(e: React.MouseEvent): 'replace' | 'add' {
   return e.shiftKey || e.metaKey || e.ctrlKey ? 'add' : 'replace';
 }
 
-export const SELECT_HINT = 'Click to select, shift-click to add.';
+export const SELECT_HINT = 'Click to select and list these Datasets, shift-click to add.';

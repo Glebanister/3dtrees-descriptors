@@ -23,7 +23,7 @@ interface Props {
 
 /** A cross-table with shaded cells. A cell click selects its Datasets. */
 export function Matrix({ datasets, rows, cols, row, col, measure = () => 1, unit = 'Datasets' }: Props) {
-  const { selected, setSelection } = useExplore();
+  const { selected, selectBlock } = useExplore();
   const cells = new Map<string, Dataset[]>();
   for (const d of datasets) {
     const k = `${row(d)}|${col(d)}`;
@@ -66,7 +66,7 @@ export function Matrix({ datasets, rows, cols, row, col, measure = () => 1, unit
                   <td key={c.key} className="p-0">
                     <button
                       disabled={!items.length}
-                      onClick={(e) => setSelection(items.map((d) => d.id), selectMode(e))}
+                      onClick={(e) => selectBlock(items.map((d) => d.id), selectMode(e))}
                       title={`${r.label} · ${c.label}: ${fmt(v)} ${unit} (${pct(v, total)} of all). Click to select.`}
                       className={cn(
                         'relative flex h-11 w-full flex-col items-center justify-center rounded-md tabular-nums transition',

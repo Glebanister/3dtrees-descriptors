@@ -4,7 +4,7 @@ import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
 import { SELECTED_COLOR } from '@/lib/meaning';
 import { useExplore } from '@/state/explore';
-import { localPoint, selectMode, SELECT_HINT, Tip, useWidth, type TipState } from './common';
+import { localPoint, selectMode, Tip, useWidth, type TipState } from './common';
 
 interface Props {
   datasets: Dataset[];
@@ -60,7 +60,9 @@ export function Histogram({
   height = 160,
   yMax,
 }: Props) {
-  const { selected, setSelection } = useExplore();
+  const { selected, selectBlock } = useExplore();
+  // Drag across bars to select a range of bins; a click selects one bin.
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const m = { l: 40, r: 8, t: 6, b: 22 };
@@ -91,10 +93,45 @@ export function Histogram({
   const y = scaleLinear().domain([0, top]).range([height - m.b, m.t]).nice();
   const ticks = log ? logTicks(dom) : x.ticks(5);
 
+  const rangeTip = (e: React.MouseEvent, d: { from: number }, i: number): TipState => {
+    const [a, b] = [Math.min(d.from, i), Math.max(d.from, i)];
+    const n = layout.slice(a, b + 1).reduce((acc, c) => acc + c.items.length, 0);
+    return {
+      ...localPoint(e, ref.current),
+      content: (
+        <>
+          <div className="font-medium">
+            {fmtValue(layout[a].lo, unit)} – {fmtValue(layout[b].hi, unit)}
+          </div>
+          <div>{fmtCount(n)} Datasets; release to select</div>
+        </>
+      ),
+    };
+  };
+
   return (
-    <div ref={ref} className="relative" onMouseLeave={() => setTip(null)}>
+    <div
+      ref={ref}
+      className="relative select-none"
+      onMouseLeave={() => {
+        setTip(null);
+        setDrag(null);
+      }}
+    >
       {width > 0 && (
-        <svg width={width} height={height} role="img" aria-label="Histogram">
+        <svg
+          width={width}
+          height={height}
+          role="img"
+          aria-label="Histogram; drag across bars to select a range"
+          onMouseUp={(e) => {
+            if (!drag) return;
+            const [a, b] = [Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)];
+            const ids = layout.slice(a, b + 1).flatMap((c) => c.items.map((d) => d.id));
+            setDrag(null);
+            if (ids.length) selectBlock(ids, selectMode(e));
+          }}
+        >
           {y.ticks(3).map((t) => (
             <g key={t} transform={`translate(0, ${y(t)})`}>
               <line x1={m.l} x2={width - m.r} className="stroke-border" />
@@ -112,9 +149,10 @@ export function Histogram({
               <g
                 key={i}
                 className="cursor-pointer"
-                onClick={(e) => c.items.length && setSelection(c.items.map((d) => d.id), selectMode(e))}
+                onMouseDown={() => setDrag({ from: i, to: i })}
+                onMouseEnter={() => drag && setDrag({ ...drag, to: i })}
                 onMouseMove={(e) =>
-                  setTip({
+                  setTip(drag ? rangeTip(e, drag, i) : {
                     ...localPoint(e, ref.current),
                     content: (
                       <>
@@ -132,13 +170,20 @@ export function Histogram({
                             ) : null;
                           })}
                         {nSel > 0 && <div style={{ color: SELECTED_COLOR }}>{fmtCount(nSel)} selected</div>}
-                        {c.items.length > 0 && <div className="text-muted-foreground">{SELECT_HINT}</div>}
+                        {c.items.length > 0 && <div className="text-muted-foreground">Click to select, or drag across bars for a range.</div>}
                       </>
                     ),
                   })
                 }
               >
-                <rect x={x0} y={m.t} width={w} height={height - m.b - m.t} fill="transparent" />
+                <rect
+                  x={x0}
+                  y={m.t}
+                  width={w + 1}
+                  height={height - m.b - m.t}
+                  fill={drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to) ? SELECTED_COLOR : 'transparent'}
+                  fillOpacity={0.12}
+                />
                 {groups.map((g) => {
                   const n = group ? c.items.filter((d) => group(d) === g).length : c.items.length;
                   if (!n) return null;

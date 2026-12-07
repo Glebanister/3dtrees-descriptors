@@ -70,6 +70,9 @@ export function CatalogPage() {
   const byPlatform = useMemo(() => groupBy(scoped, (d) => d.platform), [scoped]);
   const located = scoped.filter((d) => d.lon !== null && d.lat !== null).length;
   const noYear = scoped.filter((d) => year(d) === null).length;
+  const noArea = scoped.filter((d) => !d.values.bbox_area_ha).length;
+  const audited = scoped.filter((d) => d.audit_grade).length;
+  const checked = scoped.filter((d) => (byPlatform.get(d.platform)?.length ?? 0) >= 20).length;
 
   const methodRows: BarRow[] = PLATFORMS.filter((p) => byPlatform.has(p)).map((p) => {
     const g = groupBy(byPlatform.get(p) ?? [], (d) => methodCombo(d.methods));
@@ -107,6 +110,7 @@ export function CatalogPage() {
   }, [scoped]);
   const noCollection = scoped.filter((d) => !d.collection).length;
   const top10 = campaigns.slice(0, 10).reduce((a, [, ds]) => a + ds.length, 0);
+  const top15 = campaigns.slice(0, 15).reduce((a, [, ds]) => a + ds.length, 0);
   const campaignRows: BarRow[] = campaigns.slice(0, 15).map(([name, ds]) => {
     const g = groupBy(ds, (d) => d.platform);
     return {
@@ -198,7 +202,11 @@ export function CatalogPage() {
               ]}
             />
           }
-          missing={measureBy === 'area' ? `Datasets without a usable bounding box count as 0 ha.` : null}
+          coverage={
+            measureBy === 'area'
+              ? { shown: scoped.length - noArea, total: scoped.length, missing: [['without a bounding-box area (count as 0 ha)', noArea]] }
+              : { shown: scoped.length, total: scoped.length }
+          }
         >
           <Matrix
             datasets={scoped}
@@ -219,7 +227,7 @@ export function CatalogPage() {
           title="When were they scanned?"
           howToRead="Datasets per acquisition year, stacked by platform."
           example={<p>A tall ULS block in recent years and none before means drone data is new to the Catalog: older forests are seen only from the ground.</p>}
-          missing={noYear ? `${plural(noYear, 'Dataset')} without an acquisition date.` : null}
+          coverage={{ shown: scoped.length - noYear, total: scoped.length, missing: [['without an acquisition date', noYear]] }}
         >
           <Legend items={platformLegend} />
           <Histogram
@@ -244,7 +252,7 @@ export function CatalogPage() {
               forest. Drag a box around a region to select it, then see its platforms and years in the other charts.
             </p>
           }
-          missing={scoped.length - located ? `${plural(scoped.length - located, 'Dataset')} without a location.` : null}
+          coverage={{ shown: located, total: scoped.length, missing: [['without a location (local coordinates)', scoped.length - located]] }}
         >
           <Legend items={[...platformLegend.filter((l) => l.label !== PLATFORM_LABEL.unknown), { label: 'Approximate', color: '#888', hollow: true }, { label: 'Selected', color: SELECTED_COLOR }]} />
           <WorldMap datasets={scoped} />
@@ -269,7 +277,7 @@ export function CatalogPage() {
               options={DIST_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
             />
           }
-          missing={distMissing ? `${plural(distMissing, 'Dataset')} without a value (e.g. geographic coordinates).` : null}
+          coverage={{ shown: scoped.length - distMissing, total: scoped.length, missing: missingReasons(scoped, distVar, log) }}
         >
           <div className="grid grid-cols-2 gap-x-6 gap-y-4">
             {PLATFORMS.filter((p) => byPlatform.has(p)).map((p) => {
@@ -314,10 +322,15 @@ export function CatalogPage() {
               {pct(top10, scoped.length)} of the Datasets in scope.
             </p>
           }
-          missing={[
-            campaigns.length > 15 ? `${plural(campaigns.length - 15, 'smaller collection')}` : '',
-            noCollection ? `${plural(noCollection, 'Dataset')} in no collection` : '',
-          ].filter(Boolean).join('; ') || null}
+          coverage={{
+            shown: top15,
+            total: scoped.length,
+            missing: [['in no collection', noCollection]],
+            note:
+              campaigns.length > 15
+                ? `${plural(campaigns.length - 15, 'smaller collection')} (${fmtCount(scoped.length - noCollection - top15)} Datasets) not drawn.`
+                : undefined,
+          }}
         >
           <p className="mb-2 text-sm">
             The 10 largest collections hold <strong>{pct(top10, scoped.length)}</strong> of the Datasets in scope;{' '}
@@ -330,6 +343,7 @@ export function CatalogPage() {
           id="completeness"
           title="Which Datasets have Method outputs?"
           howToRead="Per platform: Datasets with both Methods, one of them, or none. Bars are shares of the platform."
+          coverage={{ shown: scoped.length, total: scoped.length }}
           example={
             <p>
               Only Datasets with both Methods can be compared tree by tree on the Methods page. If MLS has almost none, any
@@ -346,6 +360,7 @@ export function CatalogPage() {
         <ChartFrame
           title="Which Datasets were audited?"
           howToRead="Per platform: the audit grade, as shares of the platform."
+          coverage={{ shown: scoped.length, total: scoped.length }}
           example={<p>Grades come from the 3Dtrees audit of each Dataset. If a platform is mostly “not audited”, its tags and occlusion values below are thin evidence. “Not audited” is not a judgement.</p>}
         >
           <Legend items={[{ label: 'Grade A', color: '#009E73' }, { label: 'Grade C', color: '#E69F00' }, { label: 'Not audited', color: '#cbd5e1' }]} />
@@ -358,6 +373,7 @@ export function CatalogPage() {
           id="quality"
           title="What did the audit flag?"
           howToRead="Datasets per audit tag, coloured by platform. Only audited Datasets can carry tags."
+          coverage={{ shown: audited, total: scoped.length, missing: [['not audited, so without tags', scoped.length - audited]] }}
           example={<p>“Noisy” Datasets have stray points in the air or below ground; they inflate height range and can mislead tree descriptors.</p>}
         >
           <StackedBars rows={tagRows} labelWidth={170} />
@@ -372,7 +388,12 @@ export function CatalogPage() {
               wrong height datum or a stray echo. The “typical” column is the middle range of the same platform.
             </p>
           }
-          missing={outliers.length > 40 ? `${plural(outliers.length - 40, 'more outlier value')}.` : null}
+          coverage={{
+            shown: checked,
+            total: scoped.length,
+            missing: [['on a platform with under 20 Datasets in scope, too few to judge', scoped.length - checked]],
+            note: outliers.length > 40 ? `The table lists the 40 strongest of ${fmtCount(outliers.length)} outlier values.` : undefined,
+          }}
         >
           {outliers.length === 0 ? (
             <p className="text-sm text-muted-foreground">No outliers in this scope.</p>
@@ -429,4 +450,17 @@ function yearDomain(ds: Dataset[]): [number, number] {
     hi = Math.max(hi, y);
   }
   return Number.isFinite(lo) ? [lo, hi + 1] : [2015, 2026];
+}
+
+/** Why Datasets lack a usable value for one descriptor, from the snapshot's status notes. */
+function missingReasons(ds: Dataset[], descriptor: string, log: boolean): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const d of ds) {
+    const v = d.values[descriptor];
+    let reason: string | null = null;
+    if (v == null) reason = d.status[descriptor]?.replace(/^not_applicable: /, '') ?? 'not computed';
+    else if (log && v <= 0) reason = 'zero, which a log axis cannot show';
+    if (reason) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }

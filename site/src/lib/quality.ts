@@ -50,6 +50,7 @@ export interface OutlierResult {
   outliers: Outlier[];
   /** Datasets checked: in a baseline group with enough values to judge. */
   checked: number;
+  checkedIds: Set<number>;
 }
 
 export const MIN_GROUP = 20;
@@ -107,5 +108,5 @@ export function findOutliers(
       }
     }
   }
-  return { outliers: out.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)), checked: checked.size };
+  return { outliers: out.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)), checked: checked.size, checkedIds: checked };
 }

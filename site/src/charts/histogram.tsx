@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { scaleLinear, scaleLog } from 'd3-scale';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
-import { localPoint, pickMode, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 type Value = (d: Dataset) => number | null | undefined;
 
@@ -54,14 +54,13 @@ export function binCount(dom: [number, number], bins: number, log: boolean): num
 }
 
 /**
- * A histogram. Without selections, bars stack by `group`; with selections, all
- * Datasets are a grey bar and each selection a coloured bar inside it. Drag across
- * bars to pick a value range.
+ * A histogram stacked by `group`. Each selection is drawn as an outline in its colour:
+ * the histogram of its own Datasets. Drag across bars to pick a value range.
  */
 export function Histogram({
   datasets,
   sets,
-  onPick,
+  onChoose,
   descriptor,
   value,
   unit = '',
@@ -120,7 +119,7 @@ export function Histogram({
         <>
           <div className="font-medium">{lo === hi && integer ? lo : `${fmtEdge(lo)} – ${fmtEdge(hi)}`}</div>
           <div>{fmtCount(items.length)} Datasets</div>
-          {group && !sets.length &&
+          {group &&
             groups.map((g) => {
               const k = items.filter((d) => group(d) === g).length;
               return k ? (
@@ -131,7 +130,7 @@ export function Histogram({
             })}
           <SetCounts sets={sets} items={items} fmt={fmtCount} />
           <div className="text-muted-foreground">
-            {dragging ? 'Release to select this range.' : 'Click or drag across bars to select a range; shift adds.'}
+            {dragging ? 'Release to select or list this range.' : 'Click or drag across bars to select or list a range; shift adds.'}
           </div>
         </>
       ),
@@ -158,7 +157,15 @@ export function Histogram({
             const [a, b] = [Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)];
             setDrag(null);
             setTip(null);
-            onPick({ type: 'range', descriptor, ranges: [rangeOf(a, b)] }, pickMode(e));
+            const [lo, hi] = rangeOf(a, b);
+            onChoose(
+              choice(
+                { type: 'range', descriptor, ranges: [[lo, hi]] },
+                layout.slice(a, b + 1).flatMap((c) => c.items.map((d) => d.id)),
+                lo === hi && integer ? String(lo) : `${fmtEdge(lo)} – ${fmtEdge(hi)}`,
+                e,
+              ),
+            );
           }}
         >
           {y.ticks(3).map((t) => (
@@ -174,7 +181,6 @@ export function Histogram({
             const w = Math.max(1, x(c.hi) - x0 - 1);
             const inDrag = drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to);
             let acc = 0;
-            const slot = sets.length ? Math.max(1, (w - 2) / sets.length) : 0;
             return (
               <g
                 key={i}
@@ -193,24 +199,32 @@ export function Histogram({
                   fill={inDrag ? 'var(--foreground)' : 'transparent'}
                   fillOpacity={0.08}
                 />
-                {sets.length
-                  ? c.items.length > 0 && (
-                      <rect x={x0} y={y(c.items.length)} width={w} height={y(0) - y(c.items.length)} fill="var(--base-mark)" opacity={0.22} />
-                    )
-                  : groups.map((g) => {
-                      const k = group ? c.items.filter((d) => group(d) === g).length : c.items.length;
-                      if (!k) return null;
-                      const yTop = y(acc + k);
-                      const h = y(acc) - yTop;
-                      acc += k;
-                      return <rect key={g} x={x0} y={yTop} width={w} height={h} fill={colors[g] ?? 'var(--base-mark)'} opacity={0.85} />;
-                    })}
-                {sets.map((s, si) => {
-                  const k = c.items.filter((d) => s.members.has(d.id)).length;
-                  return k ? (
-                    <rect key={s.selection.id} x={x0 + 1 + si * slot} y={y(k)} width={slot} height={y(0) - y(k)} fill={s.color} opacity={0.9} />
-                  ) : null;
+                {groups.map((g) => {
+                  const k = group ? c.items.filter((d) => group(d) === g).length : c.items.length;
+                  if (!k) return null;
+                  const yTop = y(acc + k);
+                  const h = y(acc) - yTop;
+                  acc += k;
+                  return (
+                    <rect key={g} x={x0} y={yTop} width={w} height={h} fill={colors[g] ?? 'var(--base-mark)'} opacity={sets.length ? 0.45 : 0.85} />
+                  );
                 })}
+              </g>
+            );
+          })}
+          {sets.map((s) => {
+            // The selection's own histogram, as a stepped outline.
+            let d = '';
+            layout.forEach((c, i) => {
+              const k = c.items.filter((it) => s.members.has(it.id)).length;
+              const x0 = x(c.lo);
+              const x1 = x(c.hi);
+              d += `${i ? 'L' : 'M'}${x0},${y(k)}L${x1},${y(k)}`;
+            });
+            return (
+              <g key={s.selection.id} pointerEvents="none">
+                <path d={d} fill="none" stroke="var(--background)" strokeWidth={4.5} strokeLinejoin="round" />
+                <path d={d} fill="none" stroke={s.color} strokeWidth={2.25} strokeLinejoin="round" />
               </g>
             );
           })}

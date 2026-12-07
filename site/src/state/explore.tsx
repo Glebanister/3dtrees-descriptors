@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSnapshot, useSnapshotList } from '@/lib/data';
 import type { Dataset, DescriptorDef } from '@/lib/types';
-import type { ChartSpec } from '@/lib/spec';
+import { defaultSpec, type ChartKind, type ChartSpec } from '@/lib/spec';
 import {
   evaluate,
   newSelection,
@@ -17,7 +17,6 @@ import {
 /** A View on your own dashboard. */
 export interface MyView {
   key: string;
-  title: string;
   spec: ChartSpec;
   /** The preset it started from, for its explanations. */
   from?: string;
@@ -36,7 +35,17 @@ export interface ViewState {
   card: number | null;
   /** Whose Dataset list is open. */
   list: SelectionId | null;
+  /** Datasets picked out of a chart to look at, without selecting them. */
+  peek?: Peek | null;
 }
+
+export interface Peek {
+  title: string;
+  ids: number[];
+}
+
+/** Where a pick goes: the active selection, a given one, or a new one. */
+export type PickTarget = SelectionId | 'active' | 'new';
 
 const STORAGE_KEY = 'explore-state-v2';
 
@@ -53,7 +62,7 @@ interface ExploreContext {
   loading: boolean;
   error: Error | null;
 
-  pick: (view: string, source: string, rule: Rule, mode: 'replace' | 'widen') => void;
+  pick: (view: string, source: string, rule: Rule, mode: 'replace' | 'widen', target?: PickTarget) => void;
   addSelection: () => void;
   setActive: (id: SelectionId) => void;
   updateSelection: (id: SelectionId, fn: (s: Selection) => Selection) => void;
@@ -62,12 +71,13 @@ interface ExploreContext {
   specOf: (view: string, fallback: ChartSpec) => ChartSpec;
   setSpec: (view: string, spec: ChartSpec) => void;
   resetSpec: (view: string) => void;
-  pin: (title: string, spec: ChartSpec, from?: string) => string;
+  pin: (spec: ChartSpec, from?: string) => string;
+  addView: (kind: ChartKind) => string;
   unpin: (key: string) => void;
-  setMine: (key: string, patch: Partial<MyView>) => void;
 
   openCard: (id: number | null) => void;
   openList: (id: SelectionId | null) => void;
+  openPeek: (p: Peek | null) => void;
   restore: (s: ViewState) => void;
   setSnapshot: (id: string) => void;
 }
@@ -134,10 +144,11 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     loading: list.isLoading || snap.isLoading || !state,
     error: (list.error as Error | null) ?? (snap.error as Error | null),
 
-    pick: (view, source, rule, mode) =>
+    pick: (view, source, rule, mode, target = 'active') =>
       update((s) => {
         let selections = s.selections;
-        let active = s.active && selections.some((x) => x.id === s.active) ? s.active : null;
+        let active: SelectionId | null =
+          target === 'new' ? null : target !== 'active' ? target : s.active && selections.some((x) => x.id === s.active) ? s.active : null;
         if (!active) {
           const free = SELECTION_IDS.find((id) => !selections.some((x) => x.id === id));
           if (!free) return s;
@@ -188,16 +199,21 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
         delete specs[view];
         return { ...s, specs };
       }),
-    pin: (title, spec, from) => {
+    pin: (spec, from) => {
       const key = Date.now().toString(36);
-      update((s) => ({ ...s, mine: [...s.mine, { key, title, spec, from }] }));
+      update((s) => ({ ...s, mine: [...s.mine, { key, spec, from }] }));
+      return key;
+    },
+    addView: (kind) => {
+      const key = Date.now().toString(36);
+      update((s) => ({ ...s, mine: [...s.mine, { key, spec: defaultSpec(kind) }] }));
       return key;
     },
     unpin: (key) => update((s) => ({ ...s, mine: s.mine.filter((m) => m.key !== key) })),
-    setMine: (key, patch) => update((s) => ({ ...s, mine: s.mine.map((m) => (m.key === key ? { ...m, ...patch } : m)) })),
 
     openCard: (id) => update((s) => ({ ...s, card: id })),
-    openList: (id) => update((s) => ({ ...s, list: id, card: null })),
+    openList: (id) => update((s) => ({ ...s, list: id, peek: null, card: null })),
+    openPeek: (p) => update((s) => ({ ...s, peek: p, list: null, card: null })),
     restore: (s) => {
       setState({ ...fresh(s.snapshot, s.path), ...s });
       navigate(s.path || '/', { replace: true });

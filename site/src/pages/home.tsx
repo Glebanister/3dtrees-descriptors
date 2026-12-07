@@ -5,7 +5,8 @@ import { useSnapshotList } from '@/lib/data';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
 import { methodCombo } from '@/lib/meaning';
 import { findOutliers } from '@/lib/quality';
-import { TOPICS } from '@/lib/registry';
+import { KIND_LABEL, PRESETS } from '@/lib/spec';
+import { AddView, KIND_ICON } from './mine';
 import { useExplore } from '@/state/explore';
 
 export function HomePage() {
@@ -47,23 +48,28 @@ export function HomePage() {
     .sort((x, y) => x - y);
   const ratio = dens.length && densU.length ? dens[dens.length >> 1] / densU[densU.length >> 1] : null;
 
-  /** A headline number per question: what you would learn first. */
+  /** A headline number per featured example: what you would learn first. */
   const HEADLINE: Record<string, string> = {
-    platforms: `${pct(stats.tls, all.length)} TLS`,
+    'platform-location': `${pct(stats.tls, all.length)} TLS`,
     campaigns: `10 campaigns hold ${pct(top10, all.length)}`,
-    where: `${fmtCount(located)} located Datasets`,
+    map: `${fmtCount(located)} located Datasets`,
     density: ratio ? `TLS ${Math.round(ratio)}× denser than ULS` : 'Density by platform',
-    methods: `${fmtCount(stats.both)} with both Methods`,
-    flags: `${fmtCount(stats.flagged.size)} Datasets with outlier values`,
+    outliers: `${fmtCount(stats.flagged.size)} Datasets with outlier values`,
   };
-  const questions = TOPICS.flatMap((t) => t.questions.map((q) => ({ topic: t, q })));
-  const hot = questions.filter(({ q }) => q.hot);
-  const coming = TOPICS.filter((t) => t.coming);
+  const hot = PRESETS.filter((p) => p.hot);
+  const coming = [
+    ['Canopy and terrain', 'Canopy height, cover, slope: computing on geos now.'],
+    ['Methods', 'SegmentAnyTree against ForestMamba on the same points.'],
+    ['Clusters', 'Kinds of Datasets from clustering runs.'],
+    ['World gaps', 'Our share of each kind of forest against the world’s.'],
+    ['AlphaEarth', 'World forests in embedding space, with our Datasets on top.'],
+    ['Descriptors', 'Coverage, spread and redundancy per descriptor; the MVP shortlist.'],
+  ];
 
   const surprise = () => {
     const pool = stats.outliers.length && Math.random() < 0.6 ? stats.outliers.map((o) => o.dataset) : all;
     const d = pool[Math.floor(Math.random() * pool.length)];
-    if (stats.flagged.has(d.id)) navigate('/q/flags');
+    if (stats.flagged.has(d.id)) navigate(`/view/${encodeURIComponent('p:outliers')}`);
     openCard(d.id);
   };
 
@@ -77,24 +83,29 @@ export function HomePage() {
         </p>
       </section>
 
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {hot.map(({ topic, q }) => (
-          <Link
-            key={q.id}
-            to={`/q/${q.id}`}
-            className="flex flex-col gap-1.5 rounded-xl border bg-card p-5 transition hover:border-foreground/30 hover:shadow-sm"
-          >
-            <div className="text-xs text-muted-foreground">{topic.label}</div>
-            <div className="text-sm font-medium">{q.title}</div>
-            <div className="text-2xl font-semibold tabular-nums">{HEADLINE[q.id]}</div>
-            <div className="text-sm text-muted-foreground">{q.intro}</div>
-            <div className="mt-auto pt-2 text-sm">
-              <span className="inline-flex items-center gap-1 font-medium">
-                Open <ArrowRight className="size-3.5" />
-              </span>
-            </div>
-          </Link>
-        ))}
+      <section className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+        {hot.map((p) => {
+          const Icon = KIND_ICON[p.spec.kind];
+          return (
+            <Link
+              key={p.id}
+              to={`/view/${encodeURIComponent(`p:${p.id}`)}`}
+              className="flex flex-col gap-1.5 rounded-xl border bg-card p-5 transition hover:border-foreground/30 hover:shadow-sm"
+            >
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Icon className="size-3.5" /> {KIND_LABEL[p.spec.kind]} example
+              </div>
+              <div className="text-sm font-medium">{p.title}</div>
+              <div className="text-2xl font-semibold tabular-nums">{HEADLINE[p.id]}</div>
+              <div className="text-sm text-muted-foreground">{p.howToRead}</div>
+              <div className="mt-auto pt-2 text-sm">
+                <span className="inline-flex items-center gap-1 font-medium">
+                  Open and play <ArrowRight className="size-3.5" />
+                </span>
+              </div>
+            </Link>
+          );
+        })}
         <button
           onClick={surprise}
           className="flex flex-col items-start gap-1.5 rounded-xl border bg-card p-5 text-left transition hover:border-foreground/30 hover:shadow-sm"
@@ -107,18 +118,20 @@ export function HomePage() {
         </button>
       </section>
 
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <AddView />
+
+      <section className="grid grid-cols-1 gap-6 @4xl:grid-cols-2">
         <div className="rounded-xl border bg-card p-5">
           <h2 className="mb-2 font-semibold">How to run a research session</h2>
           <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-            <li>Pick one question (here or on the left) and write down a guess first, e.g. “most ULS data is from Europe”.</li>
+            <li>Pick an example (here or on the left) and write down a guess first, e.g. “most ULS data is from Europe”.</li>
             <li>
               Click a bar, cell, range or map area to start <strong>selection A</strong>; clicks in other charts narrow it. Start
               B and C on the right to compare groups: every chart shows all three in their colours.
             </li>
             <li>
-              Dig deeper: open a View full size, change its settings, pin it to <Link to="/mine" className="link">My dashboard</Link>,
-              or download it as a marimo notebook.
+              Change any setting, add Views to <Link to="/mine" className="link">My dashboard</Link> or build new ones there, and
+              continue in a marimo notebook when the site runs out.
             </li>
             <li>
               When you find something, press <strong>Copy link</strong> and share it with one sentence. The link opens the same
@@ -140,13 +153,12 @@ export function HomePage() {
           <p className="text-muted-foreground">No earlier snapshot to compare with yet.</p>
           <h3 className="pt-1 font-medium">Coming</h3>
           <ul className="space-y-1 text-muted-foreground">
-            {coming.map((t) => (
-              <li key={t.id}>
-                <span className="text-foreground">{t.label}:</span> {t.coming}
+            {coming.map(([label, text]) => (
+              <li key={label}>
+                <span className="text-foreground">{label}:</span> {text}
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted-foreground">All {questions.length} questions are in the left rail, by topic.</p>
         </div>
       </section>
     </div>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
-import { localPoint, pickMode, PICK_HINT, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, localPoint, PICK_HINT, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
   rows: Dim;
@@ -16,11 +16,10 @@ interface Props extends ChartProps {
 const BASE = 'var(--base-mark)';
 
 /**
- * Horizontal bars, one per category. Without selections, segments split each bar by
- * `color`; with selections, a grey bar shows all Datasets and a thin bar per selection
- * sits under it.
+ * Horizontal bars, one per category, split by `color`. Each selection adds a thin bar
+ * in its colour under the bar it shares.
  */
-export function StackedBars({ datasets, sets, onPick, rows, color, measure, unit, normalize, top }: Props) {
+export function StackedBars({ datasets, sets, onChoose, rows, color, measure, unit, normalize, top }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const rowKeys = categories(rows, datasets, top);
@@ -45,7 +44,8 @@ export function StackedBars({ datasets, sets, onPick, rows, color, measure, unit
             const scale = normalize ? (total ? barArea / total : 0) : barArea / max;
             const label = labelOf(rows, r);
             let x = labelWidth;
-            const rowPick = (e: React.MouseEvent) => onPick({ type: 'cats', dim: rows.key, values: [r] }, pickMode(e));
+            const rowPick = (e: React.MouseEvent) =>
+              onChoose(choice({ type: 'cats', dim: rows.key, values: [r] }, items.map((d) => d.id), label, e));
             const rowTip = (e: React.MouseEvent, title: string, ds: Dataset[]) =>
               setTip({
                 ...localPoint(e, ref.current),
@@ -86,15 +86,22 @@ export function StackedBars({ datasets, sets, onPick, rows, color, measure, unit
                       y={3}
                       width={Math.max(w - 1, 0.5)}
                       height={18}
-                      fill={sets.length ? BASE : color ? colorOf(color, ck, ci) : BASE}
-                      opacity={sets.length ? 0.25 : 0.9}
+                      fill={color ? colorOf(color, ck, ci) : BASE}
+                      opacity={sets.length ? 0.5 : 0.9}
                       className="cursor-pointer hover:opacity-100"
                       onClick={(e) =>
-                        color && !sets.length
-                          ? onPick({ type: 'cells', rows: rows.key, cols: color.key, cells: [[r, ck]] }, pickMode(e))
+                        color
+                          ? onChoose(
+                              choice(
+                                { type: 'cells', rows: rows.key, cols: color.key, cells: [[r, ck]] },
+                                seg.map((d) => d.id),
+                                `${label} · ${labelOf(color, ck)}`,
+                                e,
+                              ),
+                            )
                           : rowPick(e)
                       }
-                      onMouseMove={(e) => rowTip(e, color && !sets.length ? `${label} · ${labelOf(color, ck)}` : label, seg)}
+                      onMouseMove={(e) => rowTip(e, color ? `${label} · ${labelOf(color, ck)}` : label, seg)}
                     />
                   );
                 })}

@@ -1,46 +1,73 @@
-import { Link } from 'react-router-dom';
-import { Pin } from 'lucide-react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChartColumn, ChartBarBig, Grid3x3, Map as MapIcon, Plus, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { View } from '@/components/view';
-import { presetOf } from '@/lib/registry';
+import { KIND_HELP, KIND_LABEL, KINDS, type ChartKind } from '@/lib/spec';
+import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
 
-/** Your own dashboard: pinned Views. It lives in this browser and in the links you copy. */
+export const KIND_ICON: Record<ChartKind, LucideIcon> = {
+  histogram: ChartColumn,
+  bars: ChartBarBig,
+  matrix: Grid3x3,
+  map: MapIcon,
+  outliers: TriangleAlert,
+};
+
+/** Your own dashboard: Views you added or built. It lives in this browser and in the links you copy. */
 export function MinePage() {
-  const { state, unpin, setMine } = useExplore();
+  const { state } = useExplore();
+  const [fresh, setFresh] = useState<string | null>(null);
   const mine = state?.mine ?? [];
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <header className="space-y-1">
         <h1 className="text-xl font-semibold">My dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Views you pinned, with their own settings. It is kept in this browser; <strong>Copy link</strong> shares it with the
-          selections, so whoever opens the link gets the same dashboard.
+          Build your own Views, or add examples and change them. Titles follow the settings. Kept in this browser;{' '}
+          <strong>Copy link</strong> shares the dashboard and selections.
         </p>
       </header>
-      {!mine.length ? (
-        <div className="rounded-xl border border-dashed p-8 text-sm text-muted-foreground">
-          Nothing pinned yet. Press <Pin className="inline size-3.5" /> on any View to put a copy here, then change its settings
-          freely. Start from a <Link to="/" className="link">question</Link>.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-6 2xl:grid-cols-2">
-          {mine.map((m) => {
-            const p = m.from ? presetOf(m.from) : undefined;
-            return (
-              <div key={m.key} className="space-y-1">
-                <input
-                  aria-label="Title"
-                  value={m.title}
-                  onChange={(e) => setMine(m.key, { title: e.target.value })}
-                  className="w-full rounded border-transparent bg-transparent px-1 text-xs text-muted-foreground hover:border-border focus:border-border"
-                  title="Rename this View"
-                />
-                <View viewKey={`m:${m.key}`} title={m.title} howToRead={p?.howToRead} example={p?.example} from={m.from} onRemove={() => unpin(m.key)} />
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <AddView onAdded={setFresh} />
+      <div className="grid grid-cols-1 gap-6 @6xl:grid-cols-2">
+        {[...mine].reverse().map((m) => (
+          <View key={m.key} viewKey={`m:${m.key}`} startOpen={m.key === fresh} />
+        ))}
+      </div>
     </div>
+  );
+}
+
+/** Pick a chart type and start from a blank View of it. */
+export function AddView({ onAdded, compact }: { onAdded?: (key: string) => void; compact?: boolean }) {
+  const { addView } = useExplore();
+  const navigate = useNavigate();
+  return (
+    <section className={cn('rounded-xl border border-dashed p-4', compact && 'p-3')}>
+      <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+        <Plus className="size-4" /> Add a view: pick a chart type and play
+      </div>
+      <div className="grid grid-cols-2 gap-2 @3xl:grid-cols-3 @5xl:grid-cols-5">
+        {KINDS.map((k) => {
+          const Icon = KIND_ICON[k];
+          return (
+            <button
+              key={k}
+              onClick={() => {
+                const key = addView(k);
+                if (onAdded) onAdded(key);
+                else navigate(`/view/${encodeURIComponent(`m:${key}`)}`);
+              }}
+              className="flex flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left transition hover:border-foreground/30 hover:shadow-sm"
+            >
+              <span className="flex items-center gap-1.5 text-sm font-medium">
+                <Icon className="size-4" /> {KIND_LABEL[k]}
+              </span>
+              <span className="text-xs text-muted-foreground">{KIND_HELP[k]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

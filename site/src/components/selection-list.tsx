@@ -8,34 +8,44 @@ import { useExplore } from '@/state/explore';
 
 const PAGE_SIZE = 100;
 
-/** The Datasets of one selection, each with a link to its page and viewer on 3dtrees.earth. */
+/**
+ * A list of Datasets, each with a link to its page and viewer on 3dtrees.earth: the
+ * members of a selection, or Datasets picked out of a chart to look at.
+ */
 export function SelectionList() {
-  const { state, evaluated, byId, openList, openCard } = useExplore();
+  const { state, evaluated, byId, openList, openPeek, openCard } = useExplore();
   const [shown, setShown] = useState(PAGE_SIZE);
   const ev = evaluated.find((e) => e.selection.id === state?.list);
+  const peek = state?.peek;
+  const ids = ev ? ev.members : peek ? peek.ids : null;
   const datasets = useMemo(
     () =>
-      [...(ev?.members ?? [])]
+      [...(ids ?? [])]
         .map((id) => byId.get(id))
         .filter((d) => d !== undefined)
         .sort((a, b) => (a.collection ?? '').localeCompare(b.collection ?? '') || a.id - b.id),
-    [ev, byId],
+    [ids, byId],
   );
   const catalog = useMemo(() => catalogUrl(datasets), [datasets]);
 
-  if (!state?.list || state.card != null || !ev) return null;
+  if (state?.card != null || !ids) return null;
 
   return (
-    <aside aria-label="Datasets of the selection" className="fixed top-12 right-0 bottom-0 z-40 flex w-[360px] flex-col border-l bg-background shadow-xl">
+    <aside aria-label="Datasets" className="sticky top-12 flex h-[calc(100vh-3rem)] w-[360px] shrink-0 flex-col border-l bg-background">
       <div className="space-y-2 border-b p-4">
-        <div className="flex items-start justify-between">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <span className="flex size-5 items-center justify-center rounded text-xs text-white" style={{ background: ev.color }}>
-              {ev.selection.id}
-            </span>
-            {plural(datasets.length, 'Dataset')}
-          </h2>
-          <button aria-label="Close the list" onClick={() => openList(null)} className="rounded p-1 hover:bg-muted">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              {ev && (
+                <span className="flex size-5 items-center justify-center rounded text-xs text-white" style={{ background: ev.color }}>
+                  {ev.selection.id}
+                </span>
+              )}
+              {plural(datasets.length, 'Dataset')}
+            </h2>
+            {peek && !ev && <p className="text-xs text-muted-foreground">{peek.title}</p>}
+          </div>
+          <button aria-label="Close the list" onClick={() => (ev ? openList(null) : openPeek(null))} className="rounded p-1 hover:bg-muted">
             <X className="size-4" />
           </button>
         </div>

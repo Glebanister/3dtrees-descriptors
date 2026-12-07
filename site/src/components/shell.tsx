@@ -6,7 +6,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { saveView, useSnapshotList } from '@/lib/data';
 import { fmtCount } from '@/lib/format';
 import { PLATFORM_COLOR, PLATFORMS } from '@/lib/meaning';
-import { TOPICS } from '@/lib/registry';
+import { KIND_LABEL, KINDS, PRESETS } from '@/lib/spec';
+import { KIND_ICON } from '@/pages/mine';
 import {
   describe,
   isEmptyFilter,
@@ -60,7 +61,7 @@ export function Shell() {
       {!loading && !error && <SnapshotBanner />}
       <div className="flex">
         {left && <TopicsRail />}
-        <main className="min-w-0 flex-1 px-6 py-6">
+        <main className="@container min-w-0 flex-1 px-6 py-6">
           {error ? (
             <p className="text-sm text-destructive">Could not load the data: {error.message}. Is the explore server running?</p>
           ) : loading ? (
@@ -69,26 +70,30 @@ export function Shell() {
             <Outlet />
           )}
         </main>
+        {!loading && !error && (
+          <>
+            <DatasetCard />
+            <SelectionList />
+          </>
+        )}
         {right && !loading && !error && <SelectionsRail />}
       </div>
-      <DatasetCard />
-      <SelectionList />
     </div>
   );
 }
 
-// ---- left: topics ----
+// ---- left: examples ----
 
 const railLink = ({ isActive }: { isActive: boolean }) =>
   cn(
     'flex items-center gap-2 rounded-md px-2 py-1 text-sm transition-colors',
-    isActive ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+    isActive ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
   );
 
 function TopicsRail() {
   const { state } = useExplore();
   return (
-    <nav aria-label="Topics" className="sticky top-12 h-[calc(100vh-3rem)] w-60 shrink-0 space-y-4 overflow-y-auto border-r px-3 py-4">
+    <nav aria-label="Examples" className="sticky top-12 h-[calc(100vh-3rem)] w-60 shrink-0 space-y-5 overflow-y-auto border-r px-3 py-4">
       <div className="space-y-0.5">
         <NavLink to="/" end className={railLink}>
           <House className="size-4" /> Home
@@ -98,25 +103,27 @@ function TopicsRail() {
           {!!state?.mine.length && <span className="ml-auto text-xs tabular-nums">{state.mine.length}</span>}
         </NavLink>
       </div>
-      {TOPICS.filter((t) => !t.coming).map((t) => (
-        <div key={t.id}>
-          <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{t.label}</div>
-          <div className="space-y-0.5">
-            {t.questions.map((q) => (
-              <NavLink key={q.id} to={`/q/${q.id}`} className={railLink}>
-                <span className="leading-snug">{q.title}</span>
-              </NavLink>
-            ))}
-          </div>
-        </div>
-      ))}
       <div>
-        <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Coming</div>
-        {TOPICS.filter((t) => t.coming).map((t) => (
-          <div key={t.id} title={t.coming} className="cursor-default px-2 py-1 text-sm text-muted-foreground/60">
-            {t.label}
-          </div>
-        ))}
+        <div className="px-2 text-sm font-semibold">Examples</div>
+        <p className="px-2 pb-2 text-xs leading-snug text-muted-foreground">Starting points: open one and change anything.</p>
+        <div className="space-y-3">
+          {KINDS.map((k) => {
+            const Icon = KIND_ICON[k];
+            return (
+              <div key={k}>
+                <div className="mb-0.5 flex items-center gap-1.5 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                  <Icon className="size-3.5" /> {KIND_LABEL[k]}
+                </div>
+                {PRESETS.filter((p) => p.spec.kind === k).map((p) => (
+                  <NavLink key={p.id} to={`/view/${encodeURIComponent(`p:${p.id}`)}`} className={railLink}>
+                    <span className="truncate pl-5">{p.short}</span>
+                    {state?.specs[`p:${p.id}`] && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500" title="You changed this example" />}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </nav>
   );

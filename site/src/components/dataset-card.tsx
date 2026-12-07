@@ -13,7 +13,7 @@ import { datasetUrl } from '@/lib/links';
 
 /** The card for one Dataset: who, what, its values against the snapshot, warnings, neighbours. */
 export function DatasetCard() {
-  const { state, byId, all, descriptors, openCard, openList, evaluated, pick } = useExplore();
+  const { state, byId, all, descriptors, openCard, openList, openPeek, evaluated, pick } = useExplore();
   const d = state?.card != null ? byId.get(state.card) : undefined;
 
   const sorted = useMemo(() => new Map(descriptors.map((x) => [x.id, sortedValues(all, x.id)])), [all, descriptors]);
@@ -38,6 +38,11 @@ export function DatasetCard() {
       {state.list && (
         <button className="link text-xs" onClick={() => openList(state.list)}>
           ← Back to the Datasets of selection {state.list}
+        </button>
+      )}
+      {state.peek && (
+        <button className="link text-xs" onClick={() => openPeek(state.peek!)}>
+          ← Back to {state.peek.title}
         </button>
       )}
       <div className="space-y-1">
@@ -187,7 +192,7 @@ function Drawer({ children, onClose }: { children: React.ReactNode; onClose: () 
   return (
     <aside
       aria-label="Dataset card"
-      className="fixed top-12 right-0 bottom-0 z-40 w-[360px] space-y-4 overflow-y-auto border-l bg-background p-5 shadow-xl"
+      className="sticky top-12 h-[calc(100vh-3rem)] w-[360px] shrink-0 space-y-4 overflow-y-auto border-l bg-background p-5"
     >
       <button aria-label="Close the card" onClick={onClose} className="absolute top-4 right-4 rounded p-1 hover:bg-muted">
         <X className="size-4" />

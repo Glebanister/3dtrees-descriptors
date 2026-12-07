@@ -2,7 +2,7 @@ import { categories, labelOf, type Dim } from '@/lib/dims';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { pickMode, type ChartProps } from './common';
+import { choice, type ChartProps } from './common';
 
 interface Props extends ChartProps {
   rows: Dim;
@@ -12,7 +12,7 @@ interface Props extends ChartProps {
 }
 
 /** A cross-table with shaded cells; each selection's count shows in its colour. A click picks the cell. */
-export function Matrix({ datasets, sets, onPick, rows, cols, measure, unit }: Props) {
+export function Matrix({ datasets, sets, onChoose, rows, cols, measure, unit }: Props) {
   const rowKeys = categories(rows, datasets);
   const colKeys = categories(cols, datasets);
   const cell = (r: string, c: string) => datasets.filter((d) => rows.of(d).includes(r) && cols.of(d).includes(c));
@@ -46,8 +46,17 @@ export function Matrix({ datasets, sets, onPick, rows, cols, measure, unit }: Pr
                 <td key={c} className="p-0">
                   <button
                     disabled={!items.length}
-                    onClick={(e) => onPick({ type: 'cells', rows: rows.key, cols: cols.key, cells: [[r, c]] }, pickMode(e))}
-                    title={`${labelOf(rows, r)} · ${labelOf(cols, c)}: ${fmt(v)} ${unit} (${pct(v, total)} of all). Click to select, shift-click to add.`}
+                    onClick={(e) =>
+                      onChoose(
+                        choice(
+                          { type: 'cells', rows: rows.key, cols: cols.key, cells: [[r, c]] },
+                          items.map((d) => d.id),
+                          `${labelOf(rows, r)} · ${labelOf(cols, c)}`,
+                          e,
+                        ),
+                      )
+                    }
+                    title={`${labelOf(rows, r)} · ${labelOf(cols, c)}: ${fmt(v)} ${unit} (${pct(v, total)} of all). Click to select or list; shift-click adds.`}
                     className={cn(
                       'flex h-12 w-full flex-col items-center justify-center rounded-md tabular-nums transition',
                       items.length ? 'cursor-pointer hover:ring-2 hover:ring-ring' : 'text-muted-foreground/50',

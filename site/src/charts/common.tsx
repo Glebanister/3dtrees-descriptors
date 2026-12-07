@@ -39,19 +39,33 @@ export function localPoint(e: { clientX: number; clientY: number }, el: Element 
   return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
 }
 
-/** Shift (or cmd) widens the step made in this View; a plain click replaces it. */
-export function pickMode(e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): 'replace' | 'widen' {
-  return e.shiftKey || e.metaKey || e.ctrlKey ? 'widen' : 'replace';
+/** Shift (or cmd) adds straight to the step made in this View, without the menu. */
+export function isWiden(e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
+  return e.shiftKey || e.metaKey || e.ctrlKey;
 }
 
-export const PICK_HINT = 'Click to select, shift-click to add to this pick.';
+export const PICK_HINT = 'Click to select or list these Datasets; shift-click adds them to this pick.';
+
+/** Something clicked in a chart: what it means as a rule, and which Datasets it holds now. */
+export interface Choice {
+  rule: Rule;
+  ids: number[];
+  label: string;
+  x: number;
+  y: number;
+  widen: boolean;
+}
+
+export function choice(rule: Rule, ids: number[], label: string, e: { clientX: number; clientY: number; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): Choice {
+  return { rule, ids, label, x: e.clientX, y: e.clientY, widen: isWiden(e) };
+}
 
 /** What every chart gets besides its own settings. */
 export interface ChartProps {
   datasets: Dataset[];
   /** Selections that are not paused, drawn on top of the Datasets. */
   sets: Evaluated[];
-  onPick: (rule: Rule, mode: 'replace' | 'widen') => void;
+  onChoose: (c: Choice) => void;
 }
 
 /** Counts per selection, as coloured chips. */

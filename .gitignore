@@ -6,3 +6,4 @@ __pycache__/
 .DS_Store
 # Snapshots and views hold Catalog data: never commit them
 data/
+*.egg-info/

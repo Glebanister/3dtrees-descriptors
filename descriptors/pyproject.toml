@@ -1,0 +1,28 @@
+[project]
+name = "descriptors"
+version = "0.1.0"
+description = "3Dtrees Dataset descriptors: extractors, registry, runner and input readers."
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "shapely>=2.0",
+  "tifffile>=2024.1",
+  "laspy[lazrs]>=2.5",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pyyaml>=6"]
+
+[project.scripts]
+descriptors-batch = "descriptors.batch:main"
+descriptors-packages = "descriptors.package_runner:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+markers = ["unit: fast tests"]

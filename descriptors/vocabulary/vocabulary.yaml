@@ -1,0 +1,448 @@
+# The 3Dtrees vocabulary: one name per thing, for STAC, the CLI, downloads and
+# the website (3DT-3182, unified domain model P-3DT-248).
+#
+# This file checks, it does not generate: tests fail when a surface uses a
+# name that is not here (3dtrees-api/tests/test_vocabulary.py). Labels are what
+# people read and may change; ids and asset keys are what machines read and
+# change only together with every surface that uses them. While STAC is
+# internal they change in place (extension v1.0.0, Janusch 30 Nov 2026); once
+# it is public, a change needs a new extension version.
+#
+# The model (CONTEXT.md, "Catalog", "Products"): the Catalog holds Collections,
+# which hold Datasets (one survey). A Dataset has original files, a dataset
+# record and products. A product is everything beyond the originals and the
+# record: product type + method + source (derived by 3Dtrees or contributed) +
+# its inputs (lineage). A contributed product also has an origin (label,
+# measurement or prediction). Delivery files bundle products for download and
+# are not products themselves.
+#
+# `status: planned` names a term before it ships. Planned entries are not on
+# any surface yet, so the surface checks skip them; drop the field when the
+# term ships.
+
+product_types:
+  tree-instances:
+    label: Tree instances
+    definition: Which tree each point belongs to.
+    avoid: [segmentation, trees, PredInstance]
+  semantic-classes:
+    label: Semantic classes
+    definition: What each point is, such as ground, wood or leaf; the classes depend on the method.
+    avoid: [semantic segmentation, PredSemantic]
+  species:
+    label: Species
+    definition: The tree species of each tree instance.
+    avoid: [species_id]
+  terrain-model:
+    label: Terrain model
+    definition: The ground surface as a raster (DTM).
+    avoid: [dtm, terrain]
+  surface-model:
+    label: Surface model
+    definition: The top surface including vegetation as a raster (DSM).
+    avoid: [dsm]
+  canopy-height-model:
+    label: Canopy height model
+    definition: Vegetation height above the terrain as a raster (CHM).
+    avoid: [chm]
+  voxel-counts:
+    label: Voxel counts
+    definition: Points per voxel column as a raster.
+    avoid: [occupied voxels, voxels]
+  tile-metrics:
+    label: Structural metrics per tile
+    definition: Structural metrics of the trees of one segmentation, per raster tile, as a table.
+    avoid: [tree tables]
+  segment-diagnostics:
+    label: Segment diagnostics
+    definition: Quality figures for each tree instance of one segmentation, as a table.
+  tree-models:
+    label: Tree models
+    definition: Each tree reconstructed as a quantitative structure model (QSM).
+    avoid: [trees.txt, tree tables]
+  tree-metrics:
+    label: Tree metrics
+    definition: One row per tree with its estimated attributes (height, DBH, crown).
+    avoid: [trees_info, tree table]
+  tree-meshes:
+    label: Tree meshes
+    definition: Tree models as a mesh.
+  terrain-mesh:
+    label: Terrain mesh
+    definition: The terrain as a mesh.
+  overview-images:
+    label: Overview images
+    definition: Preview images of the point cloud from above and in section.
+    avoid: [overviews, thumbnails]
+  trajectory:
+    label: Trajectory
+    definition: The path of a mobile scanner during the scan, recorded or estimated.
+  tree-inventory:
+    label: Tree inventory
+    definition: One row per tree measured in the field (position, species, DBH, height).
+    avoid: [field data, inventory sheet]
+  plot-inventory:
+    label: Plot inventory
+    definition: One row per plot measured in the field (plot size and shape, counts, stand figures).
+    avoid: [plot sheet]
+
+methods:
+  segmentanytree:
+    label: SegmentAnyTree
+    makes: [tree-instances, semantic-classes]
+    dimension_suffix: SAT
+  forestmamba:
+    label: ForestMamba
+    makes: [tree-instances, semantic-classes]
+    dimension_suffix: FM
+  raycloudtools:
+    label: RayCloudTools
+    makes: [tree-instances, tree-models, tree-metrics, tree-meshes, terrain-model, terrain-mesh]
+    dimension_suffix: RCT
+  detailview:
+    label: DetailView
+    makes: [species]
+  raster:
+    label: 3Dtrees Raster
+    makes: [terrain-model, surface-model, canopy-height-model, voxel-counts, tile-metrics, segment-diagnostics]
+  overviews:
+    label: 3Dtrees overview images
+    makes: [overview-images]
+  trajectory-estimation:
+    label: Trajectory Estimation
+    makes: [trajectory]
+    status: planned
+  contributor:
+    label: Contributor
+    definition: Made by the contributor, not by 3Dtrees; the tool they name, if any, is kept with it.
+    makes: [tree-instances, semantic-classes, species, tree-models, tree-metrics, trajectory, tree-inventory, plot-inventory]
+
+# What evidence a Descriptor rests on (P-3DT-257). Planned until descriptors ship.
+descriptor_bases:
+  acquisition:
+    label: Acquisition
+    definition: Recorded in the Dataset Record or measured directly from the files; nothing learned.
+    status: planned
+  geometric:
+    label: Geometric
+    definition: Computed with fixed, deterministic algorithms such as ground classification or rasterisation.
+    status: planned
+  method:
+    label: Method
+    definition: Depends on a learned Method's Product; one variant per Method.
+    status: planned
+  external:
+    label: External
+    definition: Looked up in a third-party map, with its source and version recorded.
+    status: planned
+
+# Descriptor ids (P-3DT-257): one computed fact about a Dataset. Planned until
+# they ship; trees_api.descriptors.registry must list exactly these, in order.
+descriptors:
+  platform:
+    label: Platform
+    basis: acquisition
+    status: planned
+  point_count:
+    label: Point count
+    basis: acquisition
+    status: planned
+  footprint_area_ha:
+    label: Footprint area
+    basis: geometric
+    status: planned
+  point_density_m2:
+    label: Point density
+    basis: geometric
+    status: planned
+  crs_georeferenced:
+    label: Georeferenced
+    basis: acquisition
+    status: planned
+  metadata_completeness:
+    label: Metadata completeness
+    basis: acquisition
+    status: planned
+  country:
+    label: Country
+    basis: external
+    status: planned
+  biome:
+    label: Biome
+    basis: external
+    status: planned
+  canopy_height_p95:
+    label: Canopy height (p95)
+    basis: geometric
+    status: planned
+  canopy_cover:
+    label: Canopy cover
+    basis: geometric
+    status: planned
+  vertical_complexity:
+    label: Vertical complexity
+    basis: geometric
+    status: planned
+  slope_mean_deg:
+    label: Mean slope
+    basis: geometric
+    status: planned
+  data_hole_share:
+    label: Data holes
+    basis: geometric
+    status: planned
+  method_count:
+    label: Segmentation Methods
+    basis: acquisition
+    status: planned
+  stem_density_per_ha:
+    label: Stem density
+    basis: method
+    status: planned
+  agreement_with_others:
+    label: Agreement with other Methods
+    basis: method
+    status: planned
+
+sources:
+  derived:
+    label: Derived by 3Dtrees
+  contributed:
+    label: Contributed
+    definition: Brought by the contributor; every contributed product has an origin.
+
+origins:
+  label:
+    label: Label
+    definition: A person annotated it, such as hand-labelled trees.
+    avoid: [ground truth]
+  measurement:
+    label: Measurement
+    definition: Recorded in the field or by the instrument, such as a tree inventory or a recorded trajectory.
+  prediction:
+    label: Prediction
+    definition: The contributor's own model made it.
+    avoid: [label, reference]
+  mixed:
+    label: Mixed
+    definition: The product's columns have more than one origin, such as a measured diameter beside a predicted volume. The database works it out from the columns; nobody sets it.
+
+deliveries:
+  original-point-cloud:
+    label: Original point cloud
+    definition: An uploaded file as it was uploaded.
+    avoid: [raw, raw data]
+  point-cloud-with-predictions:
+    label: Point cloud with predictions
+    definition: One original's points with every predicted per-point product added as attributes.
+    avoid: [segmented point cloud]
+  merged-point-cloud:
+    label: Merged point cloud
+    definition: All originals of a Dataset merged into one COPC file.
+    avoid: [merged copc]
+  supplementary:
+    label: Supplementary data
+    definition: The contributor's ZIP of extra material (inventories, documents, single trees).
+
+# Point attribute prefixes with a fixed meaning (3DT-3347). The Harvest
+# Conversion keeps values that LAS fields cannot hold exactly in attributes
+# with this prefix, such as `source_x` or `source_label`.
+attribute_prefixes:
+  source_:
+    label: Source value
+    definition: The publisher's value from the Source Release, kept by the Harvest Conversion; never a value 3Dtrees computed.
+
+# What a file of the supplementary ZIP is (3DT-3208). Files of kind provenance
+# record how the ZIP was made, such as an agent upload tool's files, and are
+# never shown as contributed data.
+supplementary_file_kinds:
+  inventory:
+    label: Inventory
+    definition: A table of trees or plots measured in the field.
+  field-report:
+    label: Field report
+    definition: Notes or sheets from the field work.
+  document:
+    label: Document
+    definition: A paper, report or other text about the Dataset.
+  single-tree-clouds:
+    label: Single-tree point clouds
+    definition: Point clouds of individual trees.
+  scan-positions:
+    label: Scan positions
+    definition: Where the scanner stood.
+  image:
+    label: Image
+    definition: A photo or figure.
+  provenance:
+    label: Provenance
+    definition: How the upload was made, such as an upload tool's own files; never shown as contributed data.
+  other:
+    label: Other
+    definition: Anything else.
+
+# What a column of a contributed table holds (`standard_name` in
+# public.contributed_products.description, 3DT-3208). The database accepts
+# these names only (private.contributed_product_description_valid). Columns
+# marked `unit: required` must name their unit, because no one unit is usual.
+column_standard_names:
+  tree_id:
+    label: Tree id
+    definition: The tree's id in the table; with link_key it joins the table to the point clouds' tree instances.
+  x:
+    label: X
+    definition: The easting or longitude of the tree or plot.
+  y:
+    label: Y
+    definition: The northing or latitude of the tree or plot.
+  crs:
+    label: Coordinate reference system
+    definition: The CRS of x and y, where each row names its own.
+  dbh:
+    label: Diameter at breast height
+    definition: The stem diameter at 1.3 m.
+  height:
+    label: Tree height
+    definition: The height of the tree top above the ground.
+  crown_base_height:
+    label: Crown base height
+    definition: The height of the lowest live branch of the crown.
+  crown_diameter:
+    label: Crown diameter
+    definition: The crown's width seen from above.
+  species:
+    label: Species
+    definition: The tree species, as a name or a class value.
+  status:
+    label: Status
+    definition: Whether the tree is alive, dead or removed.
+  stem_count:
+    label: Stem count
+    definition: The number of stems, per tree or per plot.
+  volume:
+    label: Volume
+    definition: Stem or tree volume, measured or modelled.
+    unit: required
+  biomass:
+    label: Biomass
+    definition: Above-ground biomass of the tree or plot.
+    unit: required
+  wood_density:
+    label: Wood density
+    definition: Dry mass per fresh volume of the wood.
+    unit: required
+  other:
+    label: Other
+    definition: Any other column; its own name says what it holds.
+
+# What a contributed Product's columns hold, as public.products lists it in
+# `capabilities` (private.contributed_product_capabilities), in this order:
+# positions when it has both x and y, each measure it has, and
+# linked_to_points when a link_key joins it to the point clouds.
+capabilities:
+  positions:
+    label: Positions
+    definition: Every row has x and y; under a hidden location they are withheld.
+  dbh:
+    label: Diameter at breast height
+  height:
+    label: Tree height
+  crown_base_height:
+    label: Crown base height
+  crown_diameter:
+    label: Crown diameter
+  species:
+    label: Species
+  status:
+    label: Status
+  stem_count:
+    label: Stem count
+  volume:
+    label: Volume
+  biomass:
+    label: Biomass
+  wood_density:
+    label: Wood density
+  linked_to_points:
+    label: Linked to the points
+    definition: A key joins the table's trees to the point clouds' tree instances.
+
+# STAC asset keys. `{file}` and `{item}` are an original's file id,
+# `{segmentation}` the method whose trees a table counts (or `contributed` for
+# a contributor's own unsuffixed PredInstance), `{view}` an overview image
+# name. `file` is the stored file name.
+assets:
+  - key: original-{file}
+    delivery: original-point-cloud
+  - key: point-cloud-with-predictions-{item}
+    delivery: point-cloud-with-predictions
+    file: "{item}.laz"
+  - key: merged-point-cloud
+    delivery: merged-point-cloud
+    file: merged.copc.laz
+  - key: terrain-model-raster
+    product_type: terrain-model
+    method: raster
+    file: dtm.tif
+  - key: surface-model-raster
+    product_type: surface-model
+    method: raster
+    file: dsm.tif
+  - key: canopy-height-model-raster
+    product_type: canopy-height-model
+    method: raster
+    file: chm.tif
+  - key: voxel-counts-raster
+    product_type: voxel-counts
+    method: raster
+    file: voxel_counts.tif
+  - key: tile-metrics-{segmentation}
+    product_type: tile-metrics
+    method: raster
+    file: tile_metrics_PredInstance_{suffix}.csv
+  - key: segment-diagnostics-{segmentation}
+    product_type: segment-diagnostics
+    method: raster
+    file: segment_diagnostics_PredInstance_{suffix}.csv
+  - key: terrain-model-raycloudtools
+    product_type: terrain-model
+    method: raycloudtools
+    file: rct_terrain.tif
+  - key: tree-models-raycloudtools-{item}
+    product_type: tree-models
+    method: raycloudtools
+    file: "{item}_trees.txt"
+  - key: tree-metrics-raycloudtools-{item}
+    product_type: tree-metrics
+    method: raycloudtools
+    file: "{item}_trees_info.txt"
+  - key: tree-meshes-raycloudtools-{item}
+    product_type: tree-meshes
+    method: raycloudtools
+    file: "{item}_trees_mesh.ply"
+  - key: terrain-mesh-raycloudtools-{item}
+    product_type: terrain-mesh
+    method: raycloudtools
+    file: "{item}_terrain_mesh.ply"
+  - key: overview-{view}
+    product_type: overview-images
+    method: overviews
+    file: "{view}.png"
+  - key: supplementary
+    delivery: supplementary
+
+# Point attributes our tools write. Renaming them goes with Kilian's tools;
+# these are today's names.
+dimensions:
+  PredInstance_SAT: {product_type: tree-instances, method: segmentanytree}
+  PredSemantic_SAT: {product_type: semantic-classes, method: segmentanytree}
+  PredInstance_FM: {product_type: tree-instances, method: forestmamba}
+  PredSemantic_FM: {product_type: semantic-classes, method: forestmamba}
+  PredScore_FM: {product_type: tree-instances, method: forestmamba, holds: confidence}
+  PredInstance_RCT: {product_type: tree-instances, method: raycloudtools}
+  species_id_SAT: {product_type: species, method: detailview, input: segmentanytree}
+  species_prob_SAT: {product_type: species, method: detailview, input: segmentanytree, holds: confidence}
+  species_id_FM: {product_type: species, method: detailview, input: forestmamba}
+  species_prob_FM: {product_type: species, method: detailview, input: forestmamba, holds: confidence}
+  species_id_RCT: {product_type: species, method: detailview, input: raycloudtools}
+  species_prob_RCT: {product_type: species, method: detailview, input: raycloudtools, holds: confidence}

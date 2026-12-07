@@ -1,0 +1,285 @@
+{
+  "assets": [
+    "*-raster",
+    "segment-diagnostics-*",
+    "point-cloud-with-predictions-*"
+  ],
+  "datasets": {
+    "3888": {
+      "agreement_with_others[forestmamba]": {
+        "status": "ok",
+        "value": 0.5581395348837209,
+        "version": 1
+      },
+      "agreement_with_others[segmentanytree]": {
+        "status": "ok",
+        "value": 0.5581395348837209,
+        "version": 1
+      },
+      "biome": {
+        "status": "ok",
+        "value": "Temperate Conifer Forests",
+        "version": 1
+      },
+      "canopy_cover": {
+        "status": "ok",
+        "value": 0.6177777777777778,
+        "version": 1
+      },
+      "canopy_height_p95": {
+        "status": "ok",
+        "value": 15.600000381469727,
+        "version": 1
+      },
+      "country": {
+        "status": "ok",
+        "value": "US",
+        "version": 1
+      },
+      "crs_georeferenced": {
+        "status": "ok",
+        "value": true,
+        "version": 1
+      },
+      "data_hole_share": {
+        "status": "ok",
+        "value": 0.0,
+        "version": 1
+      },
+      "footprint_area_ha": {
+        "status": "ok",
+        "value": 0.07145,
+        "version": 1
+      },
+      "metadata_completeness": {
+        "status": "ok",
+        "value": 0.8,
+        "version": 1
+      },
+      "method_count": {
+        "status": "ok",
+        "value": 2,
+        "version": 1
+      },
+      "platform": {
+        "status": "ok",
+        "value": "ULS",
+        "version": 1
+      },
+      "point_count": {
+        "status": "ok",
+        "value": 176157,
+        "version": 1
+      },
+      "point_density_m2": {
+        "status": "ok",
+        "value": 246.54583624912527,
+        "version": 1
+      },
+      "slope_mean_deg": {
+        "status": "ok",
+        "value": 1.5097576151887895,
+        "version": 1
+      },
+      "stem_density_per_ha[forestmamba]": {
+        "status": "ok",
+        "value": 475.8572428271519,
+        "version": 1
+      },
+      "stem_density_per_ha[segmentanytree]": {
+        "status": "ok",
+        "value": 545.8362491252624,
+        "version": 1
+      },
+      "vertical_complexity": {
+        "status": "ok",
+        "value": 0.8850437149861932,
+        "version": 1
+      }
+    },
+    "4061": {
+      "agreement_with_others[forestmamba]": {
+        "status": "ok",
+        "value": 0.10526315789473684,
+        "version": 1
+      },
+      "agreement_with_others[segmentanytree]": {
+        "status": "ok",
+        "value": 0.10526315789473684,
+        "version": 1
+      },
+      "biome": {
+        "status": "ok",
+        "value": "Tropical & Subtropical Moist Broadleaf Forests",
+        "version": 1
+      },
+      "canopy_cover": {
+        "status": "ok",
+        "value": 0.9584615384615385,
+        "version": 1
+      },
+      "canopy_height_p95": {
+        "status": "ok",
+        "value": 15.209999799728385,
+        "version": 1
+      },
+      "country": {
+        "status": "ok",
+        "value": "ID",
+        "version": 1
+      },
+      "crs_georeferenced": {
+        "status": "ok",
+        "value": true,
+        "version": 1
+      },
+      "data_hole_share": {
+        "status": "ok",
+        "value": 0.0,
+        "version": 1
+      },
+      "footprint_area_ha": {
+        "status": "ok",
+        "value": 0.03165,
+        "version": 1
+      },
+      "metadata_completeness": {
+        "status": "ok",
+        "value": 0.8,
+        "version": 1
+      },
+      "method_count": {
+        "status": "ok",
+        "value": 2,
+        "version": 1
+      },
+      "platform": {
+        "status": "ok",
+        "value": "ULS",
+        "version": 1
+      },
+      "point_count": {
+        "status": "ok",
+        "value": 119225,
+        "version": 1
+      },
+      "point_density_m2": {
+        "status": "ok",
+        "value": 376.69826224328597,
+        "version": 1
+      },
+      "slope_mean_deg": {
+        "status": "ok",
+        "value": 16.873914931778355,
+        "version": 1
+      },
+      "stem_density_per_ha[forestmamba]": {
+        "status": "ok",
+        "value": 442.33807266982626,
+        "version": 1
+      },
+      "stem_density_per_ha[segmentanytree]": {
+        "status": "ok",
+        "value": 157.97788309636653,
+        "version": 1
+      },
+      "vertical_complexity": {
+        "status": "ok",
+        "value": 0.9296682152251181,
+        "version": 1
+      }
+    },
+    "4622": {
+      "agreement_with_others[forestmamba]": {
+        "status": "ok",
+        "value": 0.5367647058823529,
+        "version": 1
+      },
+      "agreement_with_others[segmentanytree]": {
+        "status": "ok",
+        "value": 0.5367647058823529,
+        "version": 1
+      },
+      "biome": {
+        "status": "ok",
+        "value": "Temperate Broadleaf & Mixed Forests",
+        "version": 1
+      },
+      "canopy_cover": {
+        "status": "ok",
+        "value": 0.8325410350704099,
+        "version": 1
+      },
+      "canopy_height_p95": {
+        "status": "ok",
+        "value": 19.200000762939453,
+        "version": 1
+      },
+      "country": {
+        "status": "ok",
+        "value": "AU",
+        "version": 1
+      },
+      "crs_georeferenced": {
+        "status": "ok",
+        "value": false,
+        "version": 1
+      },
+      "data_hole_share": {
+        "status": "ok",
+        "value": 0.2391375367526952,
+        "version": 1
+      },
+      "footprint_area_ha": {
+        "status": "ok",
+        "value": 0.60735,
+        "version": 1
+      },
+      "metadata_completeness": {
+        "status": "ok",
+        "value": 0.8,
+        "version": 1
+      },
+      "method_count": {
+        "status": "ok",
+        "value": 2,
+        "version": 1
+      },
+      "platform": {
+        "status": "ok",
+        "value": "MLS",
+        "version": 1
+      },
+      "point_count": {
+        "status": "ok",
+        "value": 281836,
+        "version": 1
+      },
+      "point_density_m2": {
+        "status": "ok",
+        "value": 46.404215032518316,
+        "version": 1
+      },
+      "slope_mean_deg": {
+        "status": "ok",
+        "value": 12.22443503124288,
+        "version": 1
+      },
+      "stem_density_per_ha[forestmamba]": {
+        "status": "ok",
+        "value": 281.5510002469746,
+        "version": 1
+      },
+      "stem_density_per_ha[segmentanytree]": {
+        "status": "ok",
+        "value": 258.50004116242695,
+        "version": 1
+      },
+      "vertical_complexity": {
+        "status": "ok",
+        "value": 0.9111246211460309,
+        "version": 1
+      }
+    }
+  }
+}

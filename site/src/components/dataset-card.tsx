@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { percentileOf, sortedValues } from '@/lib/data';
 import { fmtValue } from '@/lib/format';
-import { LOCATION_HELP, LOCATION_LABEL, METHOD_LABEL, PLATFORM_COLOR, PLATFORM_LABEL, SELECTED_COLOR } from '@/lib/meaning';
+import { LOCATION_HELP, LOCATION_LABEL, METHOD_LABEL, PLATFORM_COLOR, PLATFORM_LABEL } from '@/lib/meaning';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { useExplore } from '@/state/explore';
 import { datasetWarnings } from '@/lib/quality';
@@ -13,7 +13,7 @@ import { datasetUrl } from '@/lib/links';
 
 /** The card for one Dataset: who, what, its values against the snapshot, warnings, neighbours. */
 export function DatasetCard() {
-  const { state, byId, all, descriptors, openCard, selected, setSelection } = useExplore();
+  const { state, byId, all, descriptors, openCard, openList, evaluated, pick } = useExplore();
   const d = state?.card != null ? byId.get(state.card) : undefined;
 
   const sorted = useMemo(() => new Map(descriptors.map((x) => [x.id, sortedValues(all, x.id)])), [all, descriptors]);
@@ -30,13 +30,14 @@ export function DatasetCard() {
 
   const categories = [...new Set(descriptors.map((x) => x.category))];
   const warnings = datasetWarnings(d);
-  const isSel = selected.has(d.id);
+  const memberOf = evaluated.filter((e) => e.members.has(d.id));
+  const active = evaluated.find((e) => e.selection.id === state.active);
 
   return (
     <Drawer onClose={() => openCard(null)}>
-      {state.listOpen && selected.size > 0 && (
-        <button className="link text-xs" onClick={() => openCard(null)}>
-          ← Back to the {selected.size} selected
+      {state.list && (
+        <button className="link text-xs" onClick={() => openList(state.list)}>
+          ← Back to the Datasets of selection {state.list}
         </button>
       )}
       <div className="space-y-1">
@@ -67,12 +68,23 @@ export function DatasetCard() {
         <Button
           size="sm"
           variant="outline"
-          onClick={() => setSelection([d.id], 'toggle')}
-          style={isSel ? { borderColor: SELECTED_COLOR, color: SELECTED_COLOR } : undefined}
+          title="Adds a hand-picked step to the active selection (or starts one)"
+          onClick={() => pick('card', 'Hand-picked', { type: 'ids', ids: [d.id] }, 'widen')}
+          style={active ? { borderColor: active.color, color: active.color } : undefined}
         >
-          {isSel ? 'Remove from selection' : 'Add to selection'}
+          Pick for selection {active?.selection.id ?? 'new'}
         </Button>
       </div>
+      {memberOf.length > 0 && (
+        <p className="flex flex-wrap gap-x-3 text-xs">
+          {memberOf.map((e) => (
+            <span key={e.selection.id} style={{ color: e.color }} className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full" style={{ background: e.color }} /> In selection {e.selection.id}
+              {e.selection.paused && ' (paused)'}
+            </span>
+          ))}
+        </p>
+      )}
 
       {warnings.length > 0 && (
         <ul className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
@@ -175,7 +187,7 @@ function Drawer({ children, onClose }: { children: React.ReactNode; onClose: () 
   return (
     <aside
       aria-label="Dataset card"
-      className="fixed top-0 right-0 bottom-0 z-40 w-[400px] space-y-4 overflow-y-auto border-l bg-background p-5 shadow-xl"
+      className="fixed top-12 right-0 bottom-0 z-40 w-[360px] space-y-4 overflow-y-auto border-l bg-background p-5 shadow-xl"
     >
       <button aria-label="Close the card" onClick={onClose} className="absolute top-4 right-4 rounded p-1 hover:bg-muted">
         <X className="size-4" />

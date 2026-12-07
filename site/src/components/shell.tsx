@@ -1,57 +1,44 @@
 import { useState, type ReactNode } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Check, Link2, Moon, Sun, Trees, X } from 'lucide-react';
+import { NavLink, Outlet } from 'react-router-dom';
+import { Check, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, LayoutDashboard, Link2, List, Moon, Plus, Sun, Trees, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { saveView, useSnapshotList } from '@/lib/data';
-import { fmtCount, plural } from '@/lib/format';
-import { PLATFORM_COLOR, PLATFORMS, SELECTED_COLOR } from '@/lib/meaning';
+import { fmtCount } from '@/lib/format';
+import { PLATFORM_COLOR, PLATFORMS } from '@/lib/meaning';
+import { TOPICS } from '@/lib/registry';
+import {
+  describe,
+  isEmptyFilter,
+  SELECTION_IDS,
+  type Evaluated,
+  type LocationFilter,
+  type MethodFilter,
+  type Rule,
+} from '@/lib/selection';
 import { cn } from '@/lib/utils';
-import { useExplore, type LocationScope, type MethodScope } from '@/state/explore';
+import { useExplore } from '@/state/explore';
 import { DatasetCard } from './dataset-card';
 import { SelectionList } from './selection-list';
 
-/** `scoped`: the page's charts follow the scope bar, so it shows there. */
-export const PAGES: { path: string; label: string; ready: boolean; scoped?: boolean }[] = [
-  { path: '/', label: 'Home', ready: true },
-  { path: '/catalog', label: 'Catalog', ready: true, scoped: true },
-  { path: '/descriptors', label: 'Descriptors', ready: false },
-  { path: '/clusters', label: 'Clusters', ready: false },
-  { path: '/methods', label: 'Methods', ready: false },
-  { path: '/gaps', label: 'Gaps', ready: false },
-  { path: '/alphaearth', label: 'AlphaEarth', ready: false },
-];
-
 export function Shell() {
-  const { loading, error, state, selected } = useExplore();
-  const { pathname } = useLocation();
-  const scoped = PAGES.find((p) => p.path === pathname)?.scoped ?? false;
-  const drawer = state?.card != null || (state?.listOpen && selected.size > 0);
+  const { loading, error } = useExplore();
+  const [left, setLeft] = useState(true);
+  const [right, setRight] = useState(true);
   return (
-    <div className={cn('min-h-screen', drawer && 'pr-[400px]')}>
+    <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-        <div className="flex h-12 items-center gap-6 px-6">
+        <div className="flex h-12 items-center gap-4 px-4">
+          <button
+            aria-label={left ? 'Hide topics' : 'Show topics'}
+            onClick={() => setLeft(!left)}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {left ? <ChevronsLeft className="size-4" /> : <ChevronsRight className="size-4" />}
+          </button>
           <NavLink to="/" className="flex shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
             <Trees className="size-5" /> 3Dtrees Explore
           </NavLink>
-          <nav className="flex items-center gap-1 text-sm">
-            {PAGES.map((p) => (
-              <NavLink
-                key={p.path}
-                to={p.path}
-                end={p.path === '/'}
-                className={({ isActive }) =>
-                  cn(
-                    'rounded-md px-2.5 py-1.5 transition-colors',
-                    isActive ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground',
-                    !p.ready && 'opacity-60',
-                  )
-                }
-              >
-                {p.label}
-              </NavLink>
-            ))}
-          </nav>
           <div className="ml-auto flex items-center gap-3">
             {!loading && !error && (
               <>
@@ -60,144 +47,253 @@ export function Shell() {
               </>
             )}
             <ThemeToggle />
+            <button
+              aria-label={right ? 'Hide selections' : 'Show selections'}
+              onClick={() => setRight(!right)}
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {right ? <ChevronsRight className="size-4" /> : <ChevronsLeft className="size-4" />}
+            </button>
           </div>
         </div>
-        {!loading && !error && scoped && <ScopeBar />}
       </header>
       {!loading && !error && <SnapshotBanner />}
-      <main className="px-6 py-6">
-        {error ? (
-          <p className="text-sm text-destructive">Could not load the data: {error.message}. Is the explore server running?</p>
-        ) : loading ? (
-          <p className="text-sm text-muted-foreground">Loading the snapshot…</p>
-        ) : (
-          <Outlet />
-        )}
-      </main>
+      <div className="flex">
+        {left && <TopicsRail />}
+        <main className="min-w-0 flex-1 px-6 py-6">
+          {error ? (
+            <p className="text-sm text-destructive">Could not load the data: {error.message}. Is the explore server running?</p>
+          ) : loading ? (
+            <p className="text-sm text-muted-foreground">Loading the snapshot…</p>
+          ) : (
+            <Outlet />
+          )}
+        </main>
+        {right && !loading && !error && <SelectionsRail />}
+      </div>
       <DatasetCard />
       <SelectionList />
     </div>
   );
 }
 
-function ScopeBar() {
-  const { state, all, scoped, selected, setScope, clearSelection, setListOpen } = useExplore();
-  if (!state) return null;
-  const { scope } = state;
-  const togglePlatform = (p: string) => {
-    const set = new Set(scope.platforms.length ? scope.platforms : PLATFORMS);
-    if (set.has(p)) set.delete(p);
-    else set.add(p);
-    setScope({ platforms: set.size === PLATFORMS.length || set.size === 0 ? [] : [...set] });
-  };
-  const platformOn = (p: string) => !scope.platforms.length || scope.platforms.includes(p);
+// ---- left: topics ----
+
+const railLink = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'flex items-center gap-2 rounded-md px-2 py-1 text-sm transition-colors',
+    isActive ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+  );
+
+function TopicsRail() {
+  const { state } = useExplore();
+  return (
+    <nav aria-label="Topics" className="sticky top-12 h-[calc(100vh-3rem)] w-60 shrink-0 space-y-4 overflow-y-auto border-r px-3 py-4">
+      <div className="space-y-0.5">
+        <NavLink to="/" end className={railLink}>
+          <House className="size-4" /> Home
+        </NavLink>
+        <NavLink to="/mine" className={railLink}>
+          <LayoutDashboard className="size-4" /> My dashboard
+          {!!state?.mine.length && <span className="ml-auto text-xs tabular-nums">{state.mine.length}</span>}
+        </NavLink>
+      </div>
+      {TOPICS.filter((t) => !t.coming).map((t) => (
+        <div key={t.id}>
+          <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{t.label}</div>
+          <div className="space-y-0.5">
+            {t.questions.map((q) => (
+              <NavLink key={q.id} to={`/q/${q.id}`} className={railLink}>
+                <span className="leading-snug">{q.title}</span>
+              </NavLink>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div>
+        <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Coming</div>
+        {TOPICS.filter((t) => t.coming).map((t) => (
+          <div key={t.id} title={t.coming} className="cursor-default px-2 py-1 text-sm text-muted-foreground/60">
+            {t.label}
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+// ---- right: selections ----
+
+function SelectionsRail() {
+  const { evaluated, addSelection, all } = useExplore();
+  const free = SELECTION_IDS.length - evaluated.length;
+  return (
+    <aside aria-label="Selections" className="sticky top-12 h-[calc(100vh-3rem)] w-[360px] shrink-0 space-y-3 overflow-y-auto border-l bg-muted/20 p-3">
+      <div className="flex items-baseline justify-between px-1">
+        <h2 className="text-sm font-semibold">Selections</h2>
+        <span className="text-xs text-muted-foreground">{fmtCount(all.length)} Datasets in the Catalog</span>
+      </div>
+      {!evaluated.length && (
+        <p className="px-1 text-xs leading-relaxed text-muted-foreground">
+          Click a bar, cell or range on any chart to start selection A. Each further click in another chart narrows it (AND);
+          shift-click in the same chart widens that step (OR). Every chart shows each selection in its colour.
+        </p>
+      )}
+      {evaluated.map((e) => (
+        <SelectionCard key={e.selection.id} ev={e} />
+      ))}
+      {free > 0 && (
+        <button
+          onClick={addSelection}
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Plus className="size-4" /> New selection {SELECTION_IDS.find((id) => !evaluated.some((e) => e.selection.id === id))}
+        </button>
+      )}
+    </aside>
+  );
+}
+
+function SelectionCard({ ev }: { ev: Evaluated }) {
+  const { state, descriptors, setActive, updateSelection, removeSelection, openList, all } = useExplore();
+  const sel = ev.selection;
+  const active = state?.active === sel.id;
+  const setStep = (stepId: string, patch: Partial<{ paused: boolean; rule: Rule }>) =>
+    updateSelection(sel.id, (s) => ({ ...s, steps: s.steps.map((st) => (st.id === stepId ? { ...st, ...patch } : st)) }));
+  const removeStep = (stepId: string) => updateSelection(sel.id, (s) => ({ ...s, steps: s.steps.filter((st) => st.id !== stepId) }));
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-2 text-sm">
-      <span className="font-medium tabular-nums">
-        {fmtCount(scoped.length)} <span className="font-normal text-muted-foreground">of {fmtCount(all.length)} Datasets</span>
-      </span>
-
-      <Group label="Platform">
-        {PLATFORMS.map((p) => (
-          <Chip key={p} on={platformOn(p)} onClick={() => togglePlatform(p)} color={PLATFORM_COLOR[p]}>
-            {p}
-          </Chip>
-        ))}
-      </Group>
-
-      <Group label="Location">
-        <Select<LocationScope>
-          value={scope.location}
-          onChange={(location) => setScope({ location })}
-          options={[
-            { value: 'all', label: 'All, with none' },
-            { value: 'located', label: 'Verified + approximate' },
-            { value: 'verified', label: 'Verified only' },
-          ]}
-        />
-      </Group>
-
-      <Group label="Methods">
-        <Select<MethodScope>
-          value={scope.methods}
-          onChange={(methods) => setScope({ methods })}
-          options={[
-            { value: 'any', label: 'Any' },
-            { value: 'has_segmentanytree', label: 'Has SegmentAnyTree' },
-            { value: 'has_forestmamba', label: 'Has ForestMamba' },
-            { value: 'both', label: 'Both' },
-            { value: 'none', label: 'None' },
-          ]}
-        />
-      </Group>
-
-      {selected.size > 0 && (
-        <span
-          className="inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5"
-          style={{ borderColor: SELECTED_COLOR }}
-        >
-          <span className="size-2 rounded-full" style={{ background: SELECTED_COLOR }} />
-          {plural(selected.size, 'selected', 'selected')}
-          <label className="inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={scope.onlySelection}
-              onChange={(e) => setScope({ onlySelection: e.target.checked })}
-            />
-            only these
-          </label>
-          <button className="link text-xs" onClick={() => setListOpen(true)}>
-            list
-          </button>
-          <button aria-label="Clear the selection" onClick={clearSelection} className="rounded-full hover:bg-muted">
-            <X className="size-3.5" />
-          </button>
+    <div
+      onClick={() => !active && setActive(sel.id)}
+      className={cn('rounded-lg border bg-background transition', active ? 'shadow-sm' : 'cursor-pointer opacity-80 hover:opacity-100', sel.paused && 'opacity-50')}
+      style={{ borderColor: active ? ev.color : undefined, borderWidth: active ? 2 : 1 }}
+    >
+      <div className="flex items-center gap-2 px-3 py-2">
+        <span className="flex size-6 items-center justify-center rounded text-sm font-semibold text-white" style={{ background: ev.color }}>
+          {sel.id}
         </span>
-      )}
-
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium tabular-nums">
+            {fmtCount(ev.members.size)} <span className="font-normal text-muted-foreground">Datasets</span>
+          </div>
+          <div className="text-[11px] text-muted-foreground">{active ? 'Active: new picks go here' : 'Click to make active'}</div>
+        </div>
+        <RailIcon label="List its Datasets" onClick={() => openList(sel.id)}>
+          <List className="size-4" />
+        </RailIcon>
+        <RailIcon label={sel.paused ? 'Show on charts' : 'Pause: hide from charts'} onClick={() => updateSelection(sel.id, (s) => ({ ...s, paused: !s.paused }))}>
+          {sel.paused ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+        </RailIcon>
+        <RailIcon label="Remove the selection" onClick={() => removeSelection(sel.id)}>
+          <X className="size-4" />
+        </RailIcon>
+      </div>
+      <ol className="space-y-px border-t px-2 py-1.5">
+        {sel.steps.map((st, i) => {
+          const before = i === 0 ? all.length : ev.funnel[i - 1];
+          return (
+            <li key={st.id} className={cn('rounded-md px-1.5 py-1 text-xs', st.paused && 'opacity-50')}>
+              <div className="flex items-start gap-1.5">
+                <span className="mt-0.5 w-7 shrink-0 text-[10px] text-muted-foreground uppercase">{i === 0 ? 'from' : 'and'}</span>
+                <div className="min-w-0 flex-1">
+                  {st.rule.type === 'filter' ? (
+                    <FilterEditor rule={st.rule} onChange={(rule) => setStep(st.id, { rule })} />
+                  ) : (
+                    <>
+                      <div className={cn('leading-snug', st.paused && 'line-through')}>{describe(st.rule, descriptors)}</div>
+                      {st.source && <div className="truncate text-[10px] text-muted-foreground">in “{st.source}”</div>}
+                    </>
+                  )}
+                </div>
+                <span className="shrink-0 text-muted-foreground tabular-nums" title={`${fmtCount(before)} before this step`}>
+                  {fmtCount(ev.funnel[i])}
+                </span>
+                {i > 0 && (
+                  <>
+                    <RailIcon small label={st.paused ? 'Resume this step' : 'Pause this step'} onClick={() => setStep(st.id, { paused: !st.paused })}>
+                      {st.paused ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    </RailIcon>
+                    <RailIcon small label="Remove this step" onClick={() => removeStep(st.id)}>
+                      <X className="size-3.5" />
+                    </RailIcon>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      {children}
-    </span>
-  );
-}
-
-function Chip({ on, onClick, color, children }: { on: boolean; onClick: () => void; color: string; children: ReactNode }) {
+function RailIcon({ label, onClick, children, small }: { label: string; onClick: () => void; children: ReactNode; small?: boolean }) {
   return (
     <button
-      aria-pressed={on}
-      onClick={onClick}
-      className={cn(
-        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition',
-        on ? 'bg-background' : 'border-dashed text-muted-foreground opacity-60',
-      )}
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={cn('shrink-0 rounded text-muted-foreground hover:bg-muted hover:text-foreground', small ? 'p-0.5' : 'p-1')}
     >
-      <span className="size-2 rounded-full" style={{ background: on ? color : 'transparent', border: `1px solid ${color}` }} />
       {children}
     </button>
   );
 }
 
-function Select<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
+function FilterEditor({ rule, onChange }: { rule: Extract<Rule, { type: 'filter' }>; onChange: (r: Rule) => void }) {
+  const toggle = (p: string) => {
+    const set = new Set(rule.platforms);
+    if (set.has(p)) set.delete(p);
+    else set.add(p);
+    onChange({ ...rule, platforms: [...set] });
+  };
   return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value as T)}
-      className="rounded-md border bg-background px-1.5 py-0.5 text-xs"
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+      <div className="flex flex-wrap gap-1">
+        {PLATFORMS.map((p) => {
+          const on = rule.platforms.includes(p);
+          return (
+            <button
+              key={p}
+              aria-pressed={on}
+              onClick={() => toggle(p)}
+              className={cn('inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[11px]', on ? 'bg-muted font-medium' : 'text-muted-foreground')}
+            >
+              <span className="size-1.5 rounded-full" style={{ background: PLATFORM_COLOR[p] }} />
+              {p}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex gap-1">
+        <select
+          aria-label="Location"
+          value={rule.location}
+          onChange={(e) => onChange({ ...rule, location: e.target.value as LocationFilter })}
+          className="min-w-0 flex-1 rounded border bg-background px-1 py-px text-[11px]"
+        >
+          <option value="all">Any location</option>
+          <option value="located">Located</option>
+          <option value="verified">Verified location</option>
+        </select>
+        <select
+          aria-label="Method outputs"
+          value={rule.methods}
+          onChange={(e) => onChange({ ...rule, methods: e.target.value as MethodFilter })}
+          className="min-w-0 flex-1 rounded border bg-background px-1 py-px text-[11px]"
+        >
+          <option value="any">Any Methods</option>
+          <option value="has_segmentanytree">Has SegmentAnyTree</option>
+          <option value="has_forestmamba">Has ForestMamba</option>
+          <option value="both">Both Methods</option>
+          <option value="none">No Method output</option>
+        </select>
+      </div>
+      {isEmptyFilter(rule) && <div className="text-[10px] text-muted-foreground">All Datasets; narrow with the filters above.</div>}
+    </div>
   );
 }
 

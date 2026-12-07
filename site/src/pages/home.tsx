@@ -1,13 +1,12 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Shuffle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { useSnapshotList } from '@/lib/data';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
 import { methodCombo } from '@/lib/meaning';
 import { findOutliers } from '@/lib/quality';
+import { TOPICS } from '@/lib/registry';
 import { useExplore } from '@/state/explore';
-import { PAGES } from '@/components/shell';
 
 export function HomePage() {
   const { all, descriptors, state, openCard } = useExplore();
@@ -21,50 +20,50 @@ export function HomePage() {
     const both = all.filter((d) => methodCombo(d.methods) === 'both').length;
     const noLoc = all.filter((d) => d.location_tier === 'no_location').length;
     const approx = all.filter((d) => d.location_tier === 'location_only').length;
-    const outliers = findOutliers(all, descriptors);
+    const { outliers } = findOutliers(all, descriptors);
     const flagged = new Set(outliers.map((o) => o.dataset.id));
     return { points, tls, both, noLoc, approx, outliers, flagged };
   }, [all, descriptors]);
 
-  const ready = (path: string) => PAGES.find((p) => p.path === path)?.ready ?? false;
+  const groupsBy = (key: (d: (typeof all)[number]) => string | null) => {
+    const m = new Map<string, number>();
+    for (const d of all) {
+      const k = key(d);
+      if (k) m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return [...m.values()].sort((x, y) => y - x);
+  };
+  const top10 = groupsBy((d) => d.collection)
+    .slice(0, 10)
+    .reduce((x, y) => x + y, 0);
+  const located = all.filter((d) => d.lon != null).length;
+  const dens = all
+    .filter((d) => d.platform === 'TLS' && d.values.point_density_m2)
+    .map((d) => d.values.point_density_m2!)
+    .sort((x, y) => x - y);
+  const densU = all
+    .filter((d) => d.platform === 'ULS' && d.values.point_density_m2)
+    .map((d) => d.values.point_density_m2!)
+    .sort((x, y) => x - y);
+  const ratio = dens.length && densU.length ? dens[dens.length >> 1] / densU[densU.length >> 1] : null;
 
-  const questions = [
-    {
-      q: 'What do we have?',
-      headline: `${pct(stats.tls, all.length)} TLS`,
-      detail: 'Platforms, locations, years, density and area, campaigns.',
-      to: '/catalog',
-    },
-    {
-      q: 'Where are we missing forests?',
-      headline: `${fmtCount(stats.noLoc + stats.approx)} without a verified location`,
-      detail: 'Our share of each kind of forest against the world’s.',
-      to: '/gaps',
-    },
-    {
-      q: 'How do the Methods differ?',
-      headline: `${fmtCount(stats.both)} Datasets with both Methods`,
-      detail: 'SegmentAnyTree and ForestMamba on the same points.',
-      to: '/methods',
-    },
-    {
-      q: 'Which descriptors are worth shipping?',
-      headline: `${descriptors.length} descriptors so far`,
-      detail: 'Coverage, failures, spread and redundancy per descriptor.',
-      to: '/descriptors',
-    },
-    {
-      q: 'How good is the data?',
-      headline: `${fmtCount(stats.flagged.size)} Datasets with outlier values`,
-      detail: 'Location quality, odd density or height, audit tags.',
-      to: '/catalog#quality',
-    },
-  ];
+  /** A headline number per question: what you would learn first. */
+  const HEADLINE: Record<string, string> = {
+    platforms: `${pct(stats.tls, all.length)} TLS`,
+    campaigns: `10 campaigns hold ${pct(top10, all.length)}`,
+    where: `${fmtCount(located)} located Datasets`,
+    density: ratio ? `TLS ${Math.round(ratio)}× denser than ULS` : 'Density by platform',
+    methods: `${fmtCount(stats.both)} with both Methods`,
+    flags: `${fmtCount(stats.flagged.size)} Datasets with outlier values`,
+  };
+  const questions = TOPICS.flatMap((t) => t.questions.map((q) => ({ topic: t, q })));
+  const hot = questions.filter(({ q }) => q.hot);
+  const coming = TOPICS.filter((t) => t.coming);
 
   const surprise = () => {
     const pool = stats.outliers.length && Math.random() < 0.6 ? stats.outliers.map((o) => o.dataset) : all;
     const d = pool[Math.floor(Math.random() * pool.length)];
-    navigate('/catalog');
+    if (stats.flagged.has(d.id)) navigate('/q/flags');
     openCard(d.id);
   };
 
@@ -79,34 +78,23 @@ export function HomePage() {
       </section>
 
       <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {questions.map((c) => {
-          const live = ready(c.to.split('#')[0]);
-          const body = (
-            <>
-              <div className="text-sm font-medium text-muted-foreground">{c.q}</div>
-              <div className="text-2xl font-semibold tabular-nums">{c.headline}</div>
-              <div className="text-sm text-muted-foreground">{c.detail}</div>
-              <div className="mt-auto pt-2 text-sm">
-                {live ? (
-                  <span className="inline-flex items-center gap-1 font-medium">
-                    Open <ArrowRight className="size-3.5" />
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">Page coming in a later stage</span>
-                )}
-              </div>
-            </>
-          );
-          return live ? (
-            <Link key={c.q} to={c.to} className="flex flex-col gap-1.5 rounded-xl border bg-card p-5 transition hover:border-foreground/30 hover:shadow-sm">
-              {body}
-            </Link>
-          ) : (
-            <div key={c.q} className="flex flex-col gap-1.5 rounded-xl border border-dashed bg-card/50 p-5">
-              {body}
+        {hot.map(({ topic, q }) => (
+          <Link
+            key={q.id}
+            to={`/q/${q.id}`}
+            className="flex flex-col gap-1.5 rounded-xl border bg-card p-5 transition hover:border-foreground/30 hover:shadow-sm"
+          >
+            <div className="text-xs text-muted-foreground">{topic.label}</div>
+            <div className="text-sm font-medium">{q.title}</div>
+            <div className="text-2xl font-semibold tabular-nums">{HEADLINE[q.id]}</div>
+            <div className="text-sm text-muted-foreground">{q.intro}</div>
+            <div className="mt-auto pt-2 text-sm">
+              <span className="inline-flex items-center gap-1 font-medium">
+                Open <ArrowRight className="size-3.5" />
+              </span>
             </div>
-          );
-        })}
+          </Link>
+        ))}
         <button
           onClick={surprise}
           className="flex flex-col items-start gap-1.5 rounded-xl border bg-card p-5 text-left transition hover:border-foreground/30 hover:shadow-sm"
@@ -123,12 +111,18 @@ export function HomePage() {
         <div className="rounded-xl border bg-card p-5">
           <h2 className="mb-2 font-semibold">How to run a research session</h2>
           <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-            <li>Pick one question above and open its page.</li>
-            <li>Before you look, write down a guess, e.g. “most ULS data is from Europe”.</li>
-            <li>Explore for 30 minutes: narrow the scope, select, open Dataset cards.</li>
+            <li>Pick one question (here or on the left) and write down a guess first, e.g. “most ULS data is from Europe”.</li>
             <li>
-              When you find something, press <strong>Copy link</strong> and share the link with one sentence. The link opens the
-              same view, selection and data for everyone.
+              Click a bar, cell, range or map area to start <strong>selection A</strong>; clicks in other charts narrow it. Start
+              B and C on the right to compare groups: every chart shows all three in their colours.
+            </li>
+            <li>
+              Dig deeper: open a View full size, change its settings, pin it to <Link to="/mine" className="link">My dashboard</Link>,
+              or download it as a marimo notebook.
+            </li>
+            <li>
+              When you find something, press <strong>Copy link</strong> and share it with one sentence. The link opens the same
+              page, selections, dashboard and data for everyone.
             </li>
           </ol>
         </div>
@@ -144,11 +138,15 @@ export function HomePage() {
           </p>
           <h3 className="pt-1 font-medium">Changes</h3>
           <p className="text-muted-foreground">No earlier snapshot to compare with yet.</p>
-          <h3 className="pt-1 font-medium">Dig deeper in marimo</h3>
-          <p className="text-muted-foreground">The marimo kit comes later (3DT-3427).</p>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/catalog">Start with the Catalog</Link>
-          </Button>
+          <h3 className="pt-1 font-medium">Coming</h3>
+          <ul className="space-y-1 text-muted-foreground">
+            {coming.map((t) => (
+              <li key={t.id}>
+                <span className="text-foreground">{t.label}:</span> {t.coming}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">All {questions.length} questions are in the left rail, by topic.</p>
         </div>
       </section>
     </div>

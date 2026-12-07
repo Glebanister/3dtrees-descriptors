@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { Evaluated, Rule } from '@/lib/selection';
+import type { Dataset } from '@/lib/types';
 
 /** Width of a container, kept current on resize. */
 export function useWidth<T extends HTMLElement>(): [RefObject<T>, number] {
@@ -32,15 +34,39 @@ export function Tip({ tip }: { tip: TipState | null }) {
   );
 }
 
-/** Mouse position relative to the chart container. */
-export function localPoint(e: React.MouseEvent, el: HTMLElement | null): { x: number; y: number } {
+export function localPoint(e: { clientX: number; clientY: number }, el: Element | null): { x: number; y: number } {
   const r = el?.getBoundingClientRect();
   return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
 }
 
-/** Clicking selects; shift or cmd adds to the selection. */
-export function selectMode(e: React.MouseEvent): 'replace' | 'add' {
-  return e.shiftKey || e.metaKey || e.ctrlKey ? 'add' : 'replace';
+/** Shift (or cmd) widens the step made in this View; a plain click replaces it. */
+export function pickMode(e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): 'replace' | 'widen' {
+  return e.shiftKey || e.metaKey || e.ctrlKey ? 'widen' : 'replace';
 }
 
-export const SELECT_HINT = 'Click to select and list these Datasets, shift-click to add.';
+export const PICK_HINT = 'Click to select, shift-click to add to this pick.';
+
+/** What every chart gets besides its own settings. */
+export interface ChartProps {
+  datasets: Dataset[];
+  /** Selections that are not paused, drawn on top of the Datasets. */
+  sets: Evaluated[];
+  onPick: (rule: Rule, mode: 'replace' | 'widen') => void;
+}
+
+/** Counts per selection, as coloured chips. */
+export function SetCounts({ sets, items, fmt = String }: { sets: Evaluated[]; items: Dataset[]; fmt?: (n: number) => string }) {
+  if (!sets.length) return null;
+  return (
+    <>
+      {sets.map((s) => {
+        const n = items.filter((d) => s.members.has(d.id)).length;
+        return (
+          <div key={s.selection.id} style={{ color: s.color }}>
+            Selection {s.selection.id}: {fmt(n)}
+          </div>
+        );
+      })}
+    </>
+  );
+}

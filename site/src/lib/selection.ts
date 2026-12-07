@@ -1,0 +1,208 @@
+// Selections: up to three, each a chain of steps combined with AND. A step is a
+// rule, not a list of ids, so it means the same on a newer snapshot; only
+// hand-picked Datasets are stored as ids.
+
+import { DIMS, labelOf, type DimKey } from './dims';
+import { fmtValue } from './format';
+import { methodCombo, PLATFORM_LABEL } from './meaning';
+import type { Dataset, DescriptorDef } from './types';
+
+export type LocationFilter = 'all' | 'located' | 'verified';
+export type MethodFilter = 'any' | 'has_segmentanytree' | 'has_forestmamba' | 'both' | 'none';
+
+export type Rule =
+  | { type: 'filter'; platforms: string[]; location: LocationFilter; methods: MethodFilter }
+  | { type: 'cats'; dim: DimKey; values: string[] }
+  | { type: 'cells'; rows: DimKey; cols: DimKey; cells: [string, string][] }
+  | { type: 'range'; descriptor: string; ranges: [number, number][] }
+  /** lon/lat boxes: [west, south, east, north]. */
+  | { type: 'box'; boxes: [number, number, number, number][] }
+  | { type: 'ids'; ids: number[] };
+
+export interface Step {
+  id: string;
+  rule: Rule;
+  /** The View the step was made in (its key), so a later click there replaces or widens it. */
+  view?: string;
+  /** The View's title, shown with the step. */
+  source?: string;
+  paused?: boolean;
+}
+
+export type SelectionId = 'A' | 'B' | 'C';
+export const SELECTION_IDS: SelectionId[] = ['A', 'B', 'C'];
+/** Kept apart from the platform colours. */
+export const SELECTION_COLOR: Record<SelectionId, string> = { A: '#D55E00', B: '#7B3FA0', C: '#1B9E77' };
+
+export interface Selection {
+  id: SelectionId;
+  /** The first step is always the filters. */
+  steps: Step[];
+  paused?: boolean;
+}
+
+export const EMPTY_FILTER: Rule = { type: 'filter', platforms: [], location: 'all', methods: 'any' };
+
+export function newSelection(id: SelectionId): Selection {
+  return { id, steps: [{ id: 'filter', rule: EMPTY_FILTER }] };
+}
+
+export function matches(rule: Rule, d: Dataset): boolean {
+  switch (rule.type) {
+    case 'filter': {
+      if (rule.platforms.length && !rule.platforms.includes(d.platform)) return false;
+      if (rule.location === 'verified' && d.location_tier !== 'crs_verified_core') return false;
+      if (rule.location === 'located' && d.location_tier === 'no_location') return false;
+      const combo = methodCombo(d.methods);
+      if (rule.methods === 'both' && combo !== 'both') return false;
+      if (rule.methods === 'none' && combo !== 'none') return false;
+      if (rule.methods === 'has_segmentanytree' && !d.methods.includes('segmentanytree')) return false;
+      if (rule.methods === 'has_forestmamba' && !d.methods.includes('forestmamba')) return false;
+      return true;
+    }
+    case 'cats': {
+      const of = DIMS[rule.dim].of(d);
+      return of.some((c) => rule.values.includes(c));
+    }
+    case 'cells': {
+      const rs = DIMS[rule.rows].of(d);
+      const cs = DIMS[rule.cols].of(d);
+      return rule.cells.some(([r, c]) => rs.includes(r) && cs.includes(c));
+    }
+    case 'range': {
+      const v = d.values[rule.descriptor];
+      return v != null && rule.ranges.some(([lo, hi]) => v >= lo && v <= hi);
+    }
+    case 'box': {
+      if (d.lon == null || d.lat == null) return false;
+      return rule.boxes.some(([w, s, e, n]) => d.lon! >= w && d.lon! <= e && d.lat! >= s && d.lat! <= n);
+    }
+    case 'ids':
+      return rule.ids.includes(d.id);
+  }
+}
+
+export interface Evaluated {
+  selection: Selection;
+  color: string;
+  members: Set<number>;
+  /** Datasets left after each step, in order (paused steps keep the count). */
+  funnel: number[];
+}
+
+export function evaluate(sel: Selection, all: Dataset[]): Evaluated {
+  let current = all;
+  const funnel: number[] = [];
+  for (const step of sel.steps) {
+    if (!step.paused) {
+      const rule = step.rule;
+      const idSet = rule.type === 'ids' ? new Set(rule.ids) : null;
+      current = current.filter((d) => (idSet ? idSet.has(d.id) : matches(rule, d)));
+    }
+    funnel.push(current.length);
+  }
+  return { selection: sel, color: SELECTION_COLOR[sel.id], members: new Set(current.map((d) => d.id)), funnel };
+}
+
+/** Is the filter step doing anything? */
+export function isEmptyFilter(rule: Rule): boolean {
+  return rule.type === 'filter' && !rule.platforms.length && rule.location === 'all' && rule.methods === 'any';
+}
+
+const LOCATION_TEXT: Record<LocationFilter, string> = {
+  all: '',
+  located: 'located',
+  verified: 'verified location',
+};
+const METHOD_TEXT: Record<MethodFilter, string> = {
+  any: '',
+  has_segmentanytree: 'has SegmentAnyTree',
+  has_forestmamba: 'has ForestMamba',
+  both: 'both Methods',
+  none: 'no Method output',
+};
+
+/** One line saying what a step keeps. */
+export function describe(rule: Rule, descriptors: DescriptorDef[]): string {
+  switch (rule.type) {
+    case 'filter': {
+      const parts = [
+        rule.platforms.length ? rule.platforms.map((p) => p).join(' or ') : '',
+        LOCATION_TEXT[rule.location],
+        METHOD_TEXT[rule.methods],
+      ].filter(Boolean);
+      return parts.length ? parts.join(' · ') : 'All Datasets';
+    }
+    case 'cats': {
+      const dim = DIMS[rule.dim];
+      return `${dim.label}: ${list(rule.values.map((v) => labelOf(dim, v)))}`;
+    }
+    case 'cells': {
+      const r = DIMS[rule.rows];
+      const c = DIMS[rule.cols];
+      return list(rule.cells.map(([a, b]) => `${shortLabel(r.key, a)} · ${shortLabel(c.key, b)}`));
+    }
+    case 'range': {
+      const desc = descriptors.find((x) => x.id === rule.descriptor);
+      const label = desc?.label ?? rule.descriptor;
+      return `${label}: ${list(rule.ranges.map(([lo, hi]) => `${fmtValue(lo)}–${fmtValue(hi, desc?.unit)}`))}`;
+    }
+    case 'box':
+      return rule.boxes.length === 1 ? `Map area ${boxText(rule.boxes[0])}` : `${rule.boxes.length} map areas`;
+    case 'ids':
+      return rule.ids.length <= 3 ? `Picked: ${rule.ids.map((i) => `#${i}`).join(', ')}` : `${rule.ids.length} picked Datasets`;
+  }
+}
+
+function shortLabel(dim: DimKey, v: string): string {
+  if (dim === 'platform') return PLATFORM_LABEL[v]?.split(' ')[0] ?? v;
+  return labelOf(DIMS[dim], v);
+}
+
+function list(items: string[]): string {
+  return items.length <= 3 ? items.join(' or ') : `${items.slice(0, 2).join(', ')} and ${items.length - 2} more`;
+}
+
+function boxText([w, s, e, n]: [number, number, number, number]): string {
+  const ns = (v: number) => `${Math.abs(v).toFixed(0)}°${v >= 0 ? 'N' : 'S'}`;
+  const ew = (v: number) => `${Math.abs(v).toFixed(0)}°${v >= 0 ? 'E' : 'W'}`;
+  return `${ns(s)}–${ns(n)}, ${ew(w)}–${ew(e)}`;
+}
+
+/**
+ * Combine a new pick with a step made in the same View: `widen` (shift-click) joins
+ * them with OR; otherwise the new pick replaces the old.
+ */
+export function widen(old: Rule, pick: Rule): Rule {
+  if (old.type !== pick.type) return pick;
+  switch (pick.type) {
+    case 'cats':
+      return old.type === 'cats' && old.dim === pick.dim ? { ...pick, values: union(old.values, pick.values) } : pick;
+    case 'cells':
+      return old.type === 'cells' && old.rows === pick.rows && old.cols === pick.cols
+        ? { ...pick, cells: uniqueCells([...old.cells, ...pick.cells]) }
+        : pick;
+    case 'range':
+      return old.type === 'range' && old.descriptor === pick.descriptor ? { ...pick, ranges: [...old.ranges, ...pick.ranges] } : pick;
+    case 'box':
+      return old.type === 'box' ? { ...pick, boxes: [...old.boxes, ...pick.boxes] } : pick;
+    case 'ids':
+      return old.type === 'ids' ? { ...pick, ids: union(old.ids, pick.ids) } : pick;
+    default:
+      return pick;
+  }
+}
+
+function union<T>(a: T[], b: T[]): T[] {
+  return [...new Set([...a, ...b])];
+}
+
+function uniqueCells(cells: [string, string][]): [string, string][] {
+  const seen = new Set<string>();
+  return cells.filter(([a, b]) => {
+    const k = `${a}|${b}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}

@@ -2,16 +2,16 @@ import { useMemo, useState } from 'react';
 import { scaleLinear, scaleLog } from 'd3-scale';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
-import { SELECTED_COLOR } from '@/lib/meaning';
-import { useExplore } from '@/state/explore';
-import { localPoint, selectMode, Tip, useWidth, type TipState } from './common';
+import { localPoint, pickMode, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
-interface Props {
-  datasets: Dataset[];
-  value: (d: Dataset) => number | null | undefined;
+type Value = (d: Dataset) => number | null | undefined;
+
+interface Props extends ChartProps {
+  descriptor: string;
+  value: Value;
   unit?: string;
   log?: boolean;
-  /** Stack bars by this category; one colour per key. */
+  /** Stack bars by this category when there are no selections. */
   group?: (d: Dataset) => string;
   colors?: Record<string, string>;
   groupLabels?: Record<string, string>;
@@ -24,7 +24,7 @@ interface Props {
 }
 
 /** Usable values for a histogram (finite, and positive on a log axis). */
-export function histValues(datasets: Dataset[], value: Props['value'], log: boolean) {
+export function histValues(datasets: Dataset[], value: Value, log: boolean) {
   const ok: Dataset[] = [];
   for (const d of datasets) {
     const v = value(d);
@@ -33,7 +33,7 @@ export function histValues(datasets: Dataset[], value: Props['value'], log: bool
   return ok;
 }
 
-export function valueDomain(datasets: Dataset[], value: Props['value'], log: boolean): [number, number] {
+export function valueDomain(datasets: Dataset[], value: Value, log: boolean): [number, number] {
   let lo = Infinity;
   let hi = -Infinity;
   for (const d of histValues(datasets, value, log)) {
@@ -46,9 +46,23 @@ export function valueDomain(datasets: Dataset[], value: Props['value'], log: boo
   return [lo, hi];
 }
 
-/** A histogram stacked by category; clicking a bar selects its Datasets. */
+/** Bin edges for a domain: integer bins for small integer ranges like years. */
+export function binCount(dom: [number, number], bins: number, log: boolean): number {
+  if (bins > 0) return bins;
+  const span = dom[1] - dom[0];
+  return !log && span <= 60 && Number.isInteger(dom[0]) ? Math.max(1, Math.round(span) + 1) : 32;
+}
+
+/**
+ * A histogram. Without selections, bars stack by `group`; with selections, all
+ * Datasets are a grey bar and each selection a coloured bar inside it. Drag across
+ * bars to pick a value range.
+ */
 export function Histogram({
   datasets,
+  sets,
+  onPick,
+  descriptor,
   value,
   unit = '',
   log = false,
@@ -56,12 +70,10 @@ export function Histogram({
   colors = {},
   groupLabels = {},
   domain,
-  bins = 32,
+  bins = 0,
   height = 160,
   yMax,
 }: Props) {
-  const { selected, selectBlock } = useExplore();
-  // Drag across bars to select a range of bins; a click selects one bin.
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
@@ -69,41 +81,58 @@ export function Histogram({
 
   const usable = useMemo(() => histValues(datasets, value, log), [datasets, value, log]);
   const dom = domain ?? valueDomain(usable, value, log);
+  const n = binCount(dom, bins, log);
+  const integer = n === Math.round(dom[1] - dom[0]) + 1 && !log && bins <= 0;
 
   const layout = useMemo(() => {
     const t = (v: number) => (log ? Math.log10(v) : v);
-    const t0 = t(dom[0]);
-    const t1 = t(dom[1]);
-    const step = (t1 - t0) / bins || 1;
-    const cells = Array.from({ length: bins }, (_, i) => ({
+    const t0 = integer ? dom[0] - 0.5 : t(dom[0]);
+    const t1 = integer ? dom[1] + 0.5 : t(dom[1]);
+    const step = (t1 - t0) / n || 1;
+    const cells = Array.from({ length: n }, (_, i) => ({
       lo: log ? 10 ** (t0 + i * step) : t0 + i * step,
       hi: log ? 10 ** (t0 + (i + 1) * step) : t0 + (i + 1) * step,
       items: [] as Dataset[],
     }));
     for (const d of usable) {
-      const i = Math.min(bins - 1, Math.max(0, Math.floor((t(value(d)!) - t0) / step)));
+      const i = Math.min(n - 1, Math.max(0, Math.floor((t(value(d)!) - t0) / step)));
       cells[i].items.push(d);
     }
     return cells;
-  }, [usable, value, log, dom, bins]);
+  }, [usable, value, log, dom, n, integer]);
 
   const groups = useMemo(() => [...new Set(usable.map((d) => (group ? group(d) : '')))], [usable, group]);
-  const x = (log ? scaleLog() : scaleLinear()).domain(dom).range([m.l, Math.max(m.l + 10, width - m.r)]);
+  const xDom: [number, number] = [layout[0].lo, layout[layout.length - 1].hi];
+  const x = (log ? scaleLog() : scaleLinear()).domain(xDom).range([m.l, Math.max(m.l + 10, width - m.r)]);
   const top = yMax ?? Math.max(1, ...layout.map((c) => c.items.length));
   const y = scaleLinear().domain([0, top]).range([height - m.b, m.t]).nice();
-  const ticks = log ? logTicks(dom) : x.ticks(5);
+  const ticks = log ? logTicks(xDom) : integer ? yearTicks(dom) : x.ticks(5);
+  const fmtEdge = (v: number) => (integer ? String(Math.round(v)) : fmtValue(v, unit));
+  const rangeOf = (a: number, b: number): [number, number] =>
+    integer ? [Math.round(layout[a].lo + 0.5), Math.round(layout[b].hi - 0.5)] : [layout[a].lo, layout[b].hi];
 
-  const rangeTip = (e: React.MouseEvent, d: { from: number }, i: number): TipState => {
-    const [a, b] = [Math.min(d.from, i), Math.max(d.from, i)];
-    const n = layout.slice(a, b + 1).reduce((acc, c) => acc + c.items.length, 0);
+  const binTip = (e: React.MouseEvent, a: number, b: number, dragging: boolean): TipState => {
+    const items = layout.slice(a, b + 1).flatMap((c) => c.items);
+    const [lo, hi] = rangeOf(a, b);
     return {
       ...localPoint(e, ref.current),
       content: (
         <>
-          <div className="font-medium">
-            {fmtValue(layout[a].lo, unit)} – {fmtValue(layout[b].hi, unit)}
+          <div className="font-medium">{lo === hi && integer ? lo : `${fmtEdge(lo)} – ${fmtEdge(hi)}`}</div>
+          <div>{fmtCount(items.length)} Datasets</div>
+          {group && !sets.length &&
+            groups.map((g) => {
+              const k = items.filter((d) => group(d) === g).length;
+              return k ? (
+                <div key={g} className="text-muted-foreground">
+                  {groupLabels[g] ?? g}: {fmtCount(k)}
+                </div>
+              ) : null;
+            })}
+          <SetCounts sets={sets} items={items} fmt={fmtCount} />
+          <div className="text-muted-foreground">
+            {dragging ? 'Release to select this range.' : 'Click or drag across bars to select a range; shift adds.'}
           </div>
-          <div>{fmtCount(n)} Datasets; release to select</div>
         </>
       ),
     };
@@ -127,9 +156,9 @@ export function Histogram({
           onMouseUp={(e) => {
             if (!drag) return;
             const [a, b] = [Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)];
-            const ids = layout.slice(a, b + 1).flatMap((c) => c.items.map((d) => d.id));
             setDrag(null);
-            if (ids.length) selectBlock(ids, selectMode(e));
+            setTip(null);
+            onPick({ type: 'range', descriptor, ranges: [rangeOf(a, b)] }, pickMode(e));
           }}
         >
           {y.ticks(3).map((t) => (
@@ -143,8 +172,9 @@ export function Histogram({
           {layout.map((c, i) => {
             const x0 = x(c.lo);
             const w = Math.max(1, x(c.hi) - x0 - 1);
+            const inDrag = drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to);
             let acc = 0;
-            const nSel = selected.size ? c.items.filter((d) => selected.has(d.id)).length : 0;
+            const slot = sets.length ? Math.max(1, (w - 2) / sets.length) : 0;
             return (
               <g
                 key={i}
@@ -152,28 +182,7 @@ export function Histogram({
                 onMouseDown={() => setDrag({ from: i, to: i })}
                 onMouseEnter={() => drag && setDrag({ ...drag, to: i })}
                 onMouseMove={(e) =>
-                  setTip(drag ? rangeTip(e, drag, i) : {
-                    ...localPoint(e, ref.current),
-                    content: (
-                      <>
-                        <div className="font-medium">
-                          {fmtValue(c.lo, unit)} – {fmtValue(c.hi, unit)}
-                        </div>
-                        <div>{fmtCount(c.items.length)} Datasets</div>
-                        {group &&
-                          groups.map((g) => {
-                            const n = c.items.filter((d) => group(d) === g).length;
-                            return n ? (
-                              <div key={g} className="text-muted-foreground">
-                                {groupLabels[g] ?? g}: {fmtCount(n)}
-                              </div>
-                            ) : null;
-                          })}
-                        {nSel > 0 && <div style={{ color: SELECTED_COLOR }}>{fmtCount(nSel)} selected</div>}
-                        {c.items.length > 0 && <div className="text-muted-foreground">Click to select, or drag across bars for a range.</div>}
-                      </>
-                    ),
-                  })
+                  setTip(drag ? binTip(e, Math.min(drag.from, i), Math.max(drag.from, i), true) : binTip(e, i, i, false))
                 }
               >
                 <rect
@@ -181,51 +190,34 @@ export function Histogram({
                   y={m.t}
                   width={w + 1}
                   height={height - m.b - m.t}
-                  fill={drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to) ? SELECTED_COLOR : 'transparent'}
-                  fillOpacity={0.12}
+                  fill={inDrag ? 'var(--foreground)' : 'transparent'}
+                  fillOpacity={0.08}
                 />
-                {groups.map((g) => {
-                  const n = group ? c.items.filter((d) => group(d) === g).length : c.items.length;
-                  if (!n) return null;
-                  const yTop = y(acc + n);
-                  const h = y(acc) - yTop;
-                  acc += n;
-                  return (
-                    <rect
-                      key={g}
-                      x={x0}
-                      y={yTop}
-                      width={w}
-                      height={h}
-                      fill={colors[g] ?? 'var(--chart-3)'}
-                      opacity={selected.size ? 0.4 : 0.85}
-                    />
-                  );
+                {sets.length
+                  ? c.items.length > 0 && (
+                      <rect x={x0} y={y(c.items.length)} width={w} height={y(0) - y(c.items.length)} fill="var(--base-mark)" opacity={0.22} />
+                    )
+                  : groups.map((g) => {
+                      const k = group ? c.items.filter((d) => group(d) === g).length : c.items.length;
+                      if (!k) return null;
+                      const yTop = y(acc + k);
+                      const h = y(acc) - yTop;
+                      acc += k;
+                      return <rect key={g} x={x0} y={yTop} width={w} height={h} fill={colors[g] ?? 'var(--base-mark)'} opacity={0.85} />;
+                    })}
+                {sets.map((s, si) => {
+                  const k = c.items.filter((d) => s.members.has(d.id)).length;
+                  return k ? (
+                    <rect key={s.selection.id} x={x0 + 1 + si * slot} y={y(k)} width={slot} height={y(0) - y(k)} fill={s.color} opacity={0.9} />
+                  ) : null;
                 })}
-                {nSel > 0 && (
-                  <rect
-                    x={x0 + 0.5}
-                    y={y(nSel)}
-                    width={Math.max(0, w - 1)}
-                    height={y(0) - y(nSel)}
-                    fill="none"
-                    stroke={SELECTED_COLOR}
-                    strokeWidth={1.5}
-                  />
-                )}
               </g>
             );
           })}
           <line x1={m.l} x2={width - m.r} y1={height - m.b} y2={height - m.b} className="stroke-muted-foreground/50" />
           {ticks.map((t) => (
-            <text
-              key={t}
-              x={x(t)}
-              y={height - 6}
-              textAnchor="middle"
-              className="fill-muted-foreground text-[10px] tabular-nums"
-            >
-              {fmtValue(t)}
+            <text key={t} x={x(t)} y={height - 6} textAnchor="middle" className="fill-muted-foreground text-[10px] tabular-nums">
+              {integer ? t : fmtValue(t)}
             </text>
           ))}
         </svg>
@@ -242,4 +234,11 @@ function logTicks([lo, hi]: [number, number]): number[] {
     if (v >= lo && v <= hi) out.push(v);
   }
   return out.length >= 2 ? out : [lo, hi];
+}
+
+function yearTicks([lo, hi]: [number, number]): number[] {
+  const step = Math.max(1, Math.ceil((hi - lo) / 8));
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
+  return out;
 }

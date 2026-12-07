@@ -5,11 +5,12 @@ import type { Topology, GeometryCollection } from 'topojson-specification';
 import land110 from 'world-atlas/land-110m.json';
 import { Hand, Maximize, Minus, Plus, SquareDashedMousePointer } from 'lucide-react';
 import type { Dataset } from '@/lib/types';
+import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { fmtCount } from '@/lib/format';
-import { LOCATION_LABEL, PLATFORM_COLOR, PLATFORM_LABEL, SELECTED_COLOR } from '@/lib/meaning';
+import { LOCATION_LABEL, PLATFORM_LABEL } from '@/lib/meaning';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { localPoint, Tip, useWidth, type TipState } from './common';
+import { localPoint, pickMode, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 const topo = land110 as unknown as Topology<{ land: GeometryCollection }>;
 const land = feature(topo, topo.objects.land);
@@ -24,12 +25,25 @@ interface View {
   y: number;
 }
 
+const GREY = '#9ca3af';
+
 /**
- * Located Datasets on a world map, coloured by platform; approximate locations are hollow.
- * Scroll or use the buttons to zoom, drag to pan; in select mode (or with shift) drag a box to select.
+ * Located Datasets on a world map, coloured by `color` (or, with selections, grey with
+ * selections on top); approximate locations are hollow. Scroll or use the buttons to
+ * zoom, drag to pan; in select mode (or with shift) drag a box to pick an area.
  */
-export function WorldMap({ datasets }: { datasets: Dataset[] }) {
-  const { selected, selectBlock, setSelection, openCard } = useExplore();
+export function WorldMap({ datasets, sets, onPick, color }: ChartProps & { color: Dim }) {
+  const { openCard } = useExplore();
+  const colorKeys = useMemo(() => categories(color, datasets), [color, datasets]);
+  const fill = (d: Dataset): string => {
+    if (sets.length) {
+      const s = sets.find((x) => x.members.has(d.id));
+      return s ? s.color : GREY;
+    }
+    const k = color.of(d)[0];
+    return k === undefined ? GREY : colorOf(color, k, colorKeys.indexOf(k));
+  };
+  const inSet = (d: Dataset) => sets.some((x) => x.members.has(d.id));
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const [mode, setMode] = useState<Mode>('pan');
@@ -49,8 +63,9 @@ export function WorldMap({ datasets }: { datasets: Dataset[] }) {
         .filter((d) => d.lon !== null && d.lat !== null)
         .map((d) => ({ d, p: projection([d.lon!, d.lat!]) }))
         .filter((x): x is { d: Dataset; p: [number, number] } => !!x.p)
-        .sort((a, b) => Number(selected.has(a.d.id)) - Number(selected.has(b.d.id))),
-    [datasets, projection, selected],
+        .sort((a, b) => Number(inSet(a.d)) - Number(inSet(b.d))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [datasets, projection, sets],
   );
 
   /** Keep the map covering the frame. */
@@ -81,21 +96,35 @@ export function WorldMap({ datasets }: { datasets: Dataset[] }) {
     return () => el.removeEventListener('wheel', onWheel);
   }, [width]);
 
-  const toScreen = (p: [number, number]) => [p[0] * view.k + view.x, p[1] * view.k + view.y];
-
   const finishBox = (e: React.MouseEvent) => {
     if (!box) return;
     const [xa, xb] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)];
     const [ya, yb] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)];
     setBox(null);
     if (xb - xa < 4 && yb - ya < 4) return;
-    const ids = points
-      .filter(({ p }) => {
-        const [sx, sy] = toScreen(p);
-        return sx >= xa && sx <= xb && sy >= ya && sy <= yb;
-      })
-      .map(({ d }) => d.id);
-    if (ids.length) selectBlock(ids, e.metaKey || e.ctrlKey ? 'add' : 'replace');
+    // The box in lon/lat: sample its edge back through the projection.
+    const lons: number[] = [];
+    const lats: number[] = [];
+    for (let i = 0; i <= 8; i++) {
+      for (const [sx, sy] of [
+        [xa + ((xb - xa) * i) / 8, ya],
+        [xa + ((xb - xa) * i) / 8, yb],
+        [xa, ya + ((yb - ya) * i) / 8],
+        [xb, ya + ((yb - ya) * i) / 8],
+      ]) {
+        const ll = projection.invert?.([(sx - view.x) / view.k, (sy - view.y) / view.k]);
+        if (ll && Number.isFinite(ll[0]) && Number.isFinite(ll[1])) {
+          lons.push(ll[0]);
+          lats.push(ll[1]);
+        }
+      }
+    }
+    if (!lons.length) return;
+    const r1 = (v: number) => Math.round(v * 100) / 100;
+    onPick(
+      { type: 'box', boxes: [[r1(Math.min(...lons)), r1(Math.min(...lats)), r1(Math.max(...lons)), r1(Math.max(...lats))]] },
+      e.shiftKey && mode === 'select' ? 'widen' : e.metaKey || e.ctrlKey ? 'widen' : 'replace',
+    );
   };
 
   const r = (base: number) => base / Math.sqrt(view.k);
@@ -159,25 +188,26 @@ export function WorldMap({ datasets }: { datasets: Dataset[] }) {
             <path d={path(graticule) ?? ''} className="fill-none stroke-border/60" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
             <path d={path(land) ?? ''} className="fill-muted stroke-muted-foreground/30" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
             {points.map(({ d, p }) => {
-              const sel = selected.has(d.id);
+              const sel = inSet(d);
               const approx = d.location_tier !== 'crs_verified_core';
-              const c = PLATFORM_COLOR[d.platform] ?? '#999';
+              const c = fill(d);
+              const dim = sets.length > 0 && !sel;
               return (
                 <circle
                   key={d.id}
                   cx={p[0]}
                   cy={p[1]}
-                  r={r(sel ? 4.5 : 3.2)}
+                  r={r(sel ? 4 : 3.2)}
                   fill={approx ? 'transparent' : c}
-                  fillOpacity={selected.size && !sel ? 0.25 : 0.8}
-                  stroke={sel ? SELECTED_COLOR : c}
-                  strokeWidth={sel ? 2 : approx ? 1.3 : 0.5}
-                  strokeOpacity={selected.size && !sel ? 0.35 : 1}
+                  fillOpacity={dim ? 0.3 : 0.85}
+                  stroke={c}
+                  strokeWidth={approx ? 1.3 : 0.5}
+                  strokeOpacity={dim ? 0.4 : 1}
                   vectorEffect="non-scaling-stroke"
                   className="cursor-pointer"
                   onMouseDown={(e) => mode === 'pan' && !e.shiftKey && e.stopPropagation()}
                   onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey) setSelection([d.id], 'toggle');
+                    if (e.metaKey || e.ctrlKey || e.altKey) onPick({ type: 'ids', ids: [d.id] }, e.altKey ? 'replace' : pickMode(e));
                     else openCard(d.id);
                   }}
                   onMouseMove={(e) =>
@@ -193,7 +223,14 @@ export function WorldMap({ datasets }: { datasets: Dataset[] }) {
                             {PLATFORM_LABEL[d.platform] ?? d.platform} · {d.acquisition_date?.slice(0, 4) ?? 'year ?'} ·{' '}
                             {LOCATION_LABEL[d.location_tier]} location
                           </div>
-                          <div className="text-muted-foreground">Click for the card, cmd-click to add to the selection.</div>
+                          {sets
+                            .filter((x) => x.members.has(d.id))
+                            .map((x) => (
+                              <div key={x.selection.id} style={{ color: x.color }}>
+                                In selection {x.selection.id}
+                              </div>
+                            ))}
+                          <div className="text-muted-foreground">Click for the card; cmd-click picks this Dataset.</div>
                         </>
                       ),
                     })
@@ -208,19 +245,45 @@ export function WorldMap({ datasets }: { datasets: Dataset[] }) {
               y={Math.min(box.y0, box.y1)}
               width={Math.abs(box.x1 - box.x0)}
               height={Math.abs(box.y1 - box.y0)}
-              fill={SELECTED_COLOR}
-              fillOpacity={0.08}
-              stroke={SELECTED_COLOR}
+              fill="var(--foreground)"
+              fillOpacity={0.06}
+              stroke="var(--foreground)"
               strokeDasharray="4 3"
             />
           )}
         </svg>
       )}
       <Tip tip={tip} />
-      <p className="mt-1 text-xs text-muted-foreground">
-        {fmtCount(points.length)} located Datasets. Scroll to zoom, drag to move; shift-drag or the box tool selects an area.
-        Zoom {view.k.toFixed(1)}×.
-      </p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {sets.length
+            ? [
+                ...sets.map((x) => (
+                  <span key={x.selection.id} className="inline-flex items-center gap-1.5">
+                    <span className="inline-block size-2.5 rounded-full" style={{ background: x.color }} />
+                    Selection {x.selection.id}
+                  </span>
+                )),
+                <span key="rest" className="inline-flex items-center gap-1.5">
+                  <span className="inline-block size-2.5 rounded-full" style={{ background: GREY }} />
+                  Other Datasets
+                </span>,
+              ]
+            : colorKeys.map((k, i) => (
+                <span key={k} className="inline-flex items-center gap-1.5">
+                  <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(color, k, i) }} />
+                  {labelOf(color, k)}
+                </span>
+              ))}
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block size-2.5 rounded-full border-[1.5px] border-muted-foreground" />
+            Approximate location
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {fmtCount(points.length)} located. Scroll to zoom, drag to move, shift-drag to pick an area. Zoom {view.k.toFixed(1)}×.
+        </p>
+      </div>
     </div>
   );
 }

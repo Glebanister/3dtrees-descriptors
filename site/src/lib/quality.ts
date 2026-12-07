@@ -35,27 +35,58 @@ export interface Outlier {
   typicalHigh: number;
 }
 
-/** Descriptors that outlier detection skips: coarse audit estimates in 5% steps. */
-const NOT_FOR_OUTLIERS = new Set(['canopy_occlusion_percent', 'understory_occlusion_percent', 'acquisition_year']);
+/** Descriptors that outlier detection skips by default: coarse audit estimates in 5% steps, and years. */
+export const NOT_FOR_OUTLIERS = new Set(['canopy_occlusion_percent', 'understory_occlusion_percent', 'acquisition_year']);
 
-/** Outliers per non-Method descriptor within each platform. */
+export interface OutlierOptions {
+  /** One descriptor, or null for every non-Method descriptor. */
+  descriptor: string | null;
+  /** Compare within each group of this category (e.g. platform), or against all Datasets. */
+  baseline: (d: Dataset) => string;
+  threshold: number;
+}
+
+export interface OutlierResult {
+  outliers: Outlier[];
+  /** Datasets checked: in a baseline group with enough values to judge. */
+  checked: number;
+}
+
+export const MIN_GROUP = 20;
+
+export function isSkewed(desc: { id: string; skewed: boolean }): boolean {
+  return desc.skewed || SKEWED_OVERRIDE.has(desc.id);
+}
+
+/** Robust outliers: |value − group median| > threshold × scaled MAD, on log values for skewed descriptors. */
 export function findOutliers(
   datasets: Dataset[],
   all: { id: string; skewed: boolean; basis: string }[],
-): Outlier[] {
-  const descriptors = all.filter((d) => d.basis !== 'method' && !NOT_FOR_OUTLIERS.has(d.id));
+  { descriptor, baseline, threshold }: OutlierOptions = { descriptor: null, baseline: (d) => d.platform, threshold: OUTLIER_Z },
+): OutlierResult {
+  const descriptors = descriptor
+    ? all.filter((d) => d.id === descriptor)
+    : all.filter((d) => d.basis !== 'method' && !NOT_FOR_OUTLIERS.has(d.id));
   const out: Outlier[] = [];
-  const platforms = [...new Set(datasets.map((d) => d.platform))];
+  const checked = new Set<number>();
+  const groups = new Map<string, Dataset[]>();
+  for (const d of datasets) {
+    const g = baseline(d);
+    const list = groups.get(g);
+    if (list) list.push(d);
+    else groups.set(g, [d]);
+  }
   for (const desc of descriptors) {
-    const skewed = desc.skewed || SKEWED_OVERRIDE.has(desc.id);
+    const skewed = isSkewed(desc);
     const t = (v: number) => (skewed ? Math.log10(v) : v);
     const inv = (v: number) => (skewed ? 10 ** v : v);
-    for (const p of platforms) {
-      const items = datasets.filter((d) => {
+    for (const members of groups.values()) {
+      const items = members.filter((d) => {
         const v = d.values[desc.id];
-        return d.platform === p && v != null && Number.isFinite(v) && (!skewed || v > 0);
+        return v != null && Number.isFinite(v) && (!skewed || v > 0);
       });
-      if (items.length < 20) continue;
+      if (items.length < MIN_GROUP) continue;
+      items.forEach((d) => checked.add(d.id));
       const vals = items.map((d) => t(d.values[desc.id]!)).sort((a, b) => a - b);
       const med = vals[vals.length >> 1];
       const dev = vals.map((v) => Math.abs(v - med)).sort((a, b) => a - b);
@@ -63,7 +94,7 @@ export function findOutliers(
       if (!mad) continue;
       for (const d of items) {
         const z = (t(d.values[desc.id]!) - med) / mad;
-        if (Math.abs(z) > OUTLIER_Z) {
+        if (Math.abs(z) > threshold) {
           out.push({
             dataset: d,
             descriptor: desc.id,
@@ -76,5 +107,5 @@ export function findOutliers(
       }
     }
   }
-  return out.sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+  return { outliers: out.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)), checked: checked.size };
 }

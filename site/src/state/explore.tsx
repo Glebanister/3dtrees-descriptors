@@ -2,76 +2,77 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSnapshot, useSnapshotList } from '@/lib/data';
 import type { Dataset, DescriptorDef } from '@/lib/types';
-import { methodCombo } from '@/lib/meaning';
+import type { ChartSpec } from '@/lib/spec';
+import {
+  evaluate,
+  newSelection,
+  SELECTION_IDS,
+  widen,
+  type Evaluated,
+  type Rule,
+  type Selection,
+  type SelectionId,
+} from '@/lib/selection';
 
-export type LocationScope = 'all' | 'located' | 'verified';
-export type MethodScope = 'any' | 'has_segmentanytree' | 'has_forestmamba' | 'both' | 'none';
-
-export interface Scope {
-  /** Empty: every platform. */
-  platforms: string[];
-  location: LocationScope;
-  methods: MethodScope;
-  /** Keep only the selected Datasets in every chart. */
-  onlySelection: boolean;
+/** A View on your own dashboard. */
+export interface MyView {
+  key: string;
+  title: string;
+  spec: ChartSpec;
+  /** The preset it started from, for its explanations. */
+  from?: string;
 }
 
 /** Everything a link restores. */
 export interface ViewState {
   snapshot: string;
   path: string;
-  scope: Scope;
-  selection: number[];
-  /** Controls of each page, keyed by page. */
-  page: Record<string, Record<string, unknown>>;
+  selections: Selection[];
+  /** Where new picks go. */
+  active: SelectionId | null;
+  /** Edited specs of preset Views, by View key. */
+  specs: Record<string, ChartSpec>;
+  mine: MyView[];
   card: number | null;
-  /** The list of selected Datasets is open. */
-  listOpen?: boolean;
+  /** Whose Dataset list is open. */
+  list: SelectionId | null;
 }
 
-export const DEFAULT_SCOPE: Scope = { platforms: [], location: 'all', methods: 'any', onlySelection: false };
-
-const STORAGE_KEY = 'explore-state-v1';
+const STORAGE_KEY = 'explore-state-v2';
 
 interface ExploreContext {
   state: ViewState | null;
   descriptors: DescriptorDef[];
   all: Dataset[];
-  /** Datasets inside the scope. */
-  scoped: Dataset[];
   byId: Map<number, Dataset>;
-  selected: Set<number>;
+  /** Every selection, evaluated. */
+  evaluated: Evaluated[];
+  /** Selections that are not paused: what every chart draws. */
+  shown: Evaluated[];
   currentSnapshot: string | null;
   loading: boolean;
   error: Error | null;
-  setScope: (patch: Partial<Scope>) => void;
-  setSelection: (ids: number[], mode?: 'replace' | 'add' | 'toggle') => void;
-  /** Select a block of a chart and open the list of its Datasets. */
-  selectBlock: (ids: number[], mode?: 'replace' | 'add') => void;
-  setListOpen: (open: boolean) => void;
-  clearSelection: () => void;
+
+  pick: (view: string, source: string, rule: Rule, mode: 'replace' | 'widen') => void;
+  addSelection: () => void;
+  setActive: (id: SelectionId) => void;
+  updateSelection: (id: SelectionId, fn: (s: Selection) => Selection) => void;
+  removeSelection: (id: SelectionId) => void;
+
+  specOf: (view: string, fallback: ChartSpec) => ChartSpec;
+  setSpec: (view: string, spec: ChartSpec) => void;
+  resetSpec: (view: string) => void;
+  pin: (title: string, spec: ChartSpec, from?: string) => string;
+  unpin: (key: string) => void;
+  setMine: (key: string, patch: Partial<MyView>) => void;
+
   openCard: (id: number | null) => void;
-  setPageControl: (page: string, key: string, value: unknown) => void;
-  pageControl: <T>(page: string, key: string, fallback: T) => T;
-  /** Replace the whole state (opening a shared link). */
+  openList: (id: SelectionId | null) => void;
   restore: (s: ViewState) => void;
   setSnapshot: (id: string) => void;
 }
 
 const Ctx = createContext<ExploreContext | null>(null);
-
-export function inScope(d: Dataset, scope: Scope, selected: Set<number>): boolean {
-  if (scope.platforms.length && !scope.platforms.includes(d.platform)) return false;
-  if (scope.location === 'verified' && d.location_tier !== 'crs_verified_core') return false;
-  if (scope.location === 'located' && d.location_tier === 'no_location') return false;
-  const combo = methodCombo(d.methods);
-  if (scope.methods === 'both' && combo !== 'both') return false;
-  if (scope.methods === 'none' && combo !== 'none') return false;
-  if (scope.methods === 'has_segmentanytree' && !d.methods.includes('segmentanytree')) return false;
-  if (scope.methods === 'has_forestmamba' && !d.methods.includes('forestmamba')) return false;
-  if (scope.onlySelection && selected.size && !selected.has(d.id)) return false;
-  return true;
-}
 
 function readStored(): ViewState | null {
   try {
@@ -82,30 +83,30 @@ function readStored(): ViewState | null {
   }
 }
 
+function fresh(snapshot: string, path: string): ViewState {
+  return { snapshot, path, selections: [], active: null, specs: {}, mine: [], card: null, list: null };
+}
+
 export function ExploreProvider({ children }: { children: ReactNode }) {
   const list = useSnapshotList();
   const location = useLocation();
   const navigate = useNavigate();
   const [state, setState] = useState<ViewState | null>(null);
 
-  // Start from the last session in this browser, or the current snapshot.
+  // Start from this browser's last session, or the newest snapshot.
   useEffect(() => {
     if (state || !list.data) return;
+    if (location.pathname.startsWith('/v/')) {
+      // A shared link fills the state itself; start empty meanwhile.
+      if (list.data.current) setState(fresh(list.data.current, '/'));
+      return;
+    }
     const stored = readStored();
     const known = new Set(list.data.snapshots.map((s) => s.id));
-    const snapshot = stored && known.has(stored.snapshot) ? stored.snapshot : list.data.current;
-    if (!snapshot) return;
-    setState({
-      snapshot,
-      path: location.pathname,
-      scope: { ...DEFAULT_SCOPE, ...(stored?.scope ?? {}) },
-      selection: stored?.snapshot === snapshot ? (stored.selection ?? []) : [],
-      page: stored?.page ?? {},
-      card: null,
-    });
+    if (stored && known.has(stored.snapshot)) setState({ ...fresh(stored.snapshot, location.pathname), ...stored, path: location.pathname, card: null });
+    else if (list.data.current) setState(fresh(list.data.current, location.pathname));
   }, [list.data, state, location.pathname]);
 
-  // Keep the page path in the state, so a copied link opens the same page.
   useEffect(() => {
     setState((s) => (s && !location.pathname.startsWith('/v/') && s.path !== location.pathname ? { ...s, path: location.pathname } : s));
   }, [location.pathname]);
@@ -117,11 +118,8 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   const snap = useSnapshot(state?.snapshot);
   const all = useMemo(() => snap.data?.datasets ?? [], [snap.data]);
   const byId = useMemo(() => new Map(all.map((d) => [d.id, d])), [all]);
-  const selected = useMemo(() => new Set(state?.selection ?? []), [state?.selection]);
-  const scoped = useMemo(
-    () => (state ? all.filter((d) => inScope(d, state.scope, selected)) : []),
-    [all, state, selected],
-  );
+  const evaluated = useMemo(() => (state ? state.selections.map((s) => evaluate(s, all)) : []), [state, all]);
+  const shown = useMemo(() => evaluated.filter((e) => !e.selection.paused), [evaluated]);
 
   const update = useCallback((fn: (s: ViewState) => ViewState) => setState((s) => (s ? fn(s) : s)), []);
 
@@ -129,36 +127,79 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     state,
     descriptors: snap.data?.descriptors ?? [],
     all,
-    scoped,
     byId,
-    selected,
+    evaluated,
+    shown,
     currentSnapshot: list.data?.current ?? null,
     loading: list.isLoading || snap.isLoading || !state,
     error: (list.error as Error | null) ?? (snap.error as Error | null),
-    setScope: (patch) => update((s) => ({ ...s, scope: { ...s.scope, ...patch } })),
-    setSelection: (ids, mode = 'replace') =>
+
+    pick: (view, source, rule, mode) =>
       update((s) => {
-        if (mode === 'replace') return { ...s, selection: ids };
-        const next = new Set(s.selection);
-        if (mode === 'add') ids.forEach((i) => next.add(i));
-        else ids.forEach((i) => (next.has(i) ? next.delete(i) : next.add(i)));
-        return { ...s, selection: [...next] };
+        let selections = s.selections;
+        let active = s.active && selections.some((x) => x.id === s.active) ? s.active : null;
+        if (!active) {
+          const free = SELECTION_IDS.find((id) => !selections.some((x) => x.id === id));
+          if (!free) return s;
+          selections = [...selections, newSelection(free)];
+          active = free;
+        }
+        selections = selections.map((sel) => {
+          if (sel.id !== active) return sel;
+          const at = sel.steps.findIndex((st) => st.view === view);
+          if (at >= 0) {
+            const old = sel.steps[at];
+            const next = { ...old, rule: mode === 'widen' ? widen(old.rule, rule) : rule, source, paused: false };
+            return { ...sel, steps: sel.steps.map((st, i) => (i === at ? next : st)), paused: false };
+          }
+          const id = `s${Date.now().toString(36)}`;
+          return { ...sel, steps: [...sel.steps, { id, rule, view, source }], paused: false };
+        });
+        return { ...s, selections, active };
       }),
-    selectBlock: (ids, mode = 'replace') =>
+    addSelection: () =>
       update((s) => {
-        const selection = mode === 'add' ? [...new Set([...s.selection, ...ids])] : ids;
-        return { ...s, selection, listOpen: true, card: null };
+        const free = SELECTION_IDS.find((id) => !s.selections.some((x) => x.id === id));
+        return free ? { ...s, selections: [...s.selections, newSelection(free)], active: free } : s;
       }),
-    setListOpen: (open) => update((s) => ({ ...s, listOpen: open })),
-    clearSelection: () =>
-      update((s) => ({ ...s, selection: [], listOpen: false, scope: { ...s.scope, onlySelection: false } })),
+    setActive: (id) => update((s) => ({ ...s, active: id })),
+    updateSelection: (id, fn) => update((s) => ({ ...s, selections: s.selections.map((x) => (x.id === id ? fn(x) : x)) })),
+    removeSelection: (id) =>
+      update((s) => {
+        const selections = s.selections.filter((x) => x.id !== id);
+        return {
+          ...s,
+          selections,
+          active: s.active === id ? (selections[0]?.id ?? null) : s.active,
+          list: s.list === id ? null : s.list,
+        };
+      }),
+
+    specOf: (view, fallback) => state?.specs[view] ?? state?.mine.find((m) => `m:${m.key}` === view)?.spec ?? fallback,
+    setSpec: (view, spec) =>
+      update((s) =>
+        view.startsWith('m:')
+          ? { ...s, mine: s.mine.map((m) => (`m:${m.key}` === view ? { ...m, spec } : m)) }
+          : { ...s, specs: { ...s.specs, [view]: spec } },
+      ),
+    resetSpec: (view) =>
+      update((s) => {
+        const specs = { ...s.specs };
+        delete specs[view];
+        return { ...s, specs };
+      }),
+    pin: (title, spec, from) => {
+      const key = Date.now().toString(36);
+      update((s) => ({ ...s, mine: [...s.mine, { key, title, spec, from }] }));
+      return key;
+    },
+    unpin: (key) => update((s) => ({ ...s, mine: s.mine.filter((m) => m.key !== key) })),
+    setMine: (key, patch) => update((s) => ({ ...s, mine: s.mine.map((m) => (m.key === key ? { ...m, ...patch } : m)) })),
+
     openCard: (id) => update((s) => ({ ...s, card: id })),
-    setPageControl: (page, key, v) =>
-      update((s) => ({ ...s, page: { ...s.page, [page]: { ...(s.page[page] ?? {}), [key]: v } } })),
-    pageControl: <T,>(page: string, key: string, fallback: T) =>
-      ((state?.page[page]?.[key] as T | undefined) ?? fallback),
+    openList: (id) => update((s) => ({ ...s, list: id, card: null })),
     restore: (s) => {
-      setState({ ...s, scope: { ...DEFAULT_SCOPE, ...s.scope } });
+      setState({ ...fresh(s.snapshot, s.path), ...s });
       navigate(s.path || '/', { replace: true });
     },
     setSnapshot: (id) => update((s) => ({ ...s, snapshot: id, card: null })),

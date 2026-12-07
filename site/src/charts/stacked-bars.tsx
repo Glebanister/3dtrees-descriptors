@@ -1,114 +1,127 @@
 import { useState } from 'react';
-import type { Dataset } from '@/lib/types';
+import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
-import { SELECTED_COLOR } from '@/lib/meaning';
-import { useExplore } from '@/state/explore';
-import { localPoint, selectMode, SELECT_HINT, Tip, useWidth, type TipState } from './common';
+import type { Dataset } from '@/lib/types';
+import { localPoint, pickMode, PICK_HINT, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
-export interface BarSegment {
-  key: string;
-  label: string;
-  color: string;
-  datasets: Dataset[];
+interface Props extends ChartProps {
+  rows: Dim;
+  color: Dim | null;
+  measure: (d: Dataset) => number;
+  unit: string;
+  normalize: boolean;
+  top: number;
 }
 
-export interface BarRow {
-  key: string;
-  label: string;
-  /** Full label, when `label` is shortened. */
-  title?: string;
-  segments: BarSegment[];
-}
+const BASE = 'var(--base-mark)';
 
-interface Props {
-  rows: BarRow[];
-  /** How much one Dataset weighs: 1 for counts, its area for area shares. */
-  measure?: (d: Dataset) => number;
-  unit?: string;
-  /** Bars as shares of each row (100% wide), not absolute. */
-  normalize?: boolean;
-  labelWidth?: number;
-}
-
-/** Horizontal stacked bars. Every segment is clickable and selects its Datasets. */
-export function StackedBars({ rows, measure = () => 1, unit = 'Datasets', normalize = false, labelWidth = 150 }: Props) {
-  const { selected, selectBlock } = useExplore();
+/**
+ * Horizontal bars, one per category. Without selections, segments split each bar by
+ * `color`; with selections, a grey bar shows all Datasets and a thin bar per selection
+ * sits under it.
+ */
+export function StackedBars({ datasets, sets, onPick, rows, color, measure, unit, normalize, top }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
-
+  const rowKeys = categories(rows, datasets, top);
+  const colorKeys = color ? categories(color, datasets) : [''];
   const sum = (ds: Dataset[]) => ds.reduce((a, d) => a + measure(d), 0);
-  const totals = rows.map((r) => r.segments.reduce((a, s) => a + sum(s.datasets), 0));
+  const inRow = (r: string) => datasets.filter((d) => rows.of(d).includes(r));
+  const totals = rowKeys.map((r) => sum(inRow(r)));
   const max = Math.max(1, ...totals);
+  const labelWidth = Math.min(340, Math.max(120, ...rowKeys.map((r) => labelOf(rows, r).length * 6.2)));
   const barArea = Math.max(0, width - labelWidth - 70);
-  const rowH = 26;
+  const setH = 5;
+  const rowH = 24 + sets.length * (setH + 1);
+  const fmt = unit === 'Datasets' ? fmtCount : fmtCompact;
 
   return (
     <div ref={ref} className="relative" onMouseLeave={() => setTip(null)}>
       {width > 0 && (
-        <svg width={width} height={rows.length * rowH} role="img" aria-label="Stacked bar chart">
-          {rows.map((row, i) => {
+        <svg width={width} height={rowKeys.length * rowH} role="img" aria-label="Bar chart">
+          {rowKeys.map((r, i) => {
+            const items = inRow(r);
             const total = totals[i];
             const scale = normalize ? (total ? barArea / total : 0) : barArea / max;
+            const label = labelOf(rows, r);
             let x = labelWidth;
-            const selectedMeasure = selected.size
-              ? sum(row.segments.flatMap((s) => s.datasets.filter((d) => selected.has(d.id))))
-              : 0;
+            const rowPick = (e: React.MouseEvent) => onPick({ type: 'cats', dim: rows.key, values: [r] }, pickMode(e));
+            const rowTip = (e: React.MouseEvent, title: string, ds: Dataset[]) =>
+              setTip({
+                ...localPoint(e, ref.current),
+                content: (
+                  <>
+                    <div className="font-medium">{title}</div>
+                    <div>
+                      {fmt(sum(ds))} {unit} ({pct(sum(ds), total)} of the row)
+                    </div>
+                    <SetCounts sets={sets} items={ds} />
+                    <div className="text-muted-foreground">{PICK_HINT}</div>
+                  </>
+                ),
+              });
             return (
-              <g key={row.key} transform={`translate(0, ${i * rowH})`}>
-                <text x={labelWidth - 8} y={rowH / 2} dy="0.35em" textAnchor="end" className="fill-foreground text-xs">
-                  {row.label}
-                  {row.title && <title>{row.title}</title>}
+              <g key={r} transform={`translate(0, ${i * rowH})`}>
+                <text
+                  x={labelWidth - 8}
+                  y={12}
+                  dy="0.35em"
+                  textAnchor="end"
+                  className="cursor-pointer fill-foreground text-xs hover:underline"
+                  onClick={rowPick}
+                >
+                  {label.length > 52 ? `${label.slice(0, 51)}…` : label}
+                  <title>{label}</title>
                 </text>
-                {row.segments.map((seg) => {
-                  const v = sum(seg.datasets);
-                  const w = v * scale;
+                {colorKeys.map((ck, ci) => {
+                  const seg = color ? items.filter((d) => color.of(d).includes(ck)) : items;
+                  const w = sum(seg) * scale;
                   const sx = x;
                   x += w;
                   if (w <= 0) return null;
                   return (
                     <rect
-                      key={seg.key}
+                      key={ck}
                       x={sx}
-                      y={4}
+                      y={3}
                       width={Math.max(w - 1, 0.5)}
-                      height={rowH - 8}
-                      fill={seg.color}
-                      opacity={selected.size ? 0.45 : 0.9}
+                      height={18}
+                      fill={sets.length ? BASE : color ? colorOf(color, ck, ci) : BASE}
+                      opacity={sets.length ? 0.25 : 0.9}
                       className="cursor-pointer hover:opacity-100"
-                      onClick={(e) => selectBlock(seg.datasets.map((d) => d.id), selectMode(e))}
-                      onMouseMove={(e) =>
-                        setTip({
-                          ...localPoint(e, ref.current),
-                          content: (
-                            <>
-                              <div className="font-medium">
-                                {row.label} · {seg.label}
-                              </div>
-                              <div>
-                                {unit === 'Datasets' ? fmtCount(v) : fmtCompact(v)} {unit} ({pct(v, total)} of the row)
-                              </div>
-                              <div className="text-muted-foreground">{SELECT_HINT}</div>
-                            </>
-                          ),
-                        })
+                      onClick={(e) =>
+                        color && !sets.length
+                          ? onPick({ type: 'cells', rows: rows.key, cols: color.key, cells: [[r, ck]] }, pickMode(e))
+                          : rowPick(e)
                       }
+                      onMouseMove={(e) => rowTip(e, color && !sets.length ? `${label} · ${labelOf(color, ck)}` : label, seg)}
                     />
                   );
                 })}
-                {selectedMeasure > 0 && (
-                  <rect
-                    x={labelWidth}
-                    y={rowH - 5}
-                    width={selectedMeasure * scale}
-                    height={3}
-                    fill={SELECTED_COLOR}
-                    pointerEvents="none"
-                  >
-                    <title>Selected</title>
-                  </rect>
-                )}
-                <text x={x + 6} y={rowH / 2} dy="0.35em" className="fill-muted-foreground text-xs tabular-nums">
-                  {normalize ? fmtCount(row.segments.reduce((a, s) => a + s.datasets.length, 0)) : unit === 'Datasets' ? fmtCount(total) : fmtCompact(total)}
+                {sets.map((s, si) => {
+                  const n = sum(items.filter((d) => s.members.has(d.id)));
+                  return n ? (
+                    <rect
+                      key={s.selection.id}
+                      x={labelWidth}
+                      y={23 + si * (setH + 1)}
+                      width={Math.max(1, n * scale)}
+                      height={setH}
+                      fill={s.color}
+                      pointerEvents="none"
+                    />
+                  ) : null;
+                })}
+                <text x={labelWidth + total * scale + 6} y={12} dy="0.35em" className="fill-muted-foreground text-xs tabular-nums">
+                  {fmt(normalize ? items.length : total)}
+                  {sets.map((s) => {
+                    const n = items.filter((d) => s.members.has(d.id)).length;
+                    return n ? (
+                      <tspan key={s.selection.id} fill={s.color} dx={6}>
+                        {s.selection.id} {fmtCount(n)}
+                      </tspan>
+                    ) : null;
+                  })}
                 </text>
               </g>
             );

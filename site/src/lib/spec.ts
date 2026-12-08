@@ -31,8 +31,8 @@ export interface Preset {
   example: string;
   /** Things to try with it. */
   try?: string[];
-  /** Featured on Home. */
-  hot?: boolean;
+  /** Featured on Home, in this order (1 first). */
+  hot?: number;
   spec: ChartSpec;
 }
 
@@ -45,7 +45,6 @@ export const PRESETS: Preset[] = [
     example:
       'Read the TLS row: if “Verified” says 700 and “Approximate” 380, most TLS Datasets can be placed on a map reliably, but a third may be kilometres off. Count by area to weigh each Dataset by its footprint: drone (ULS) scans usually cover far more ground per Dataset than TLS.',
     try: ['Does the picture change if you count area instead of Datasets?', 'Select approximate ULS: when were they scanned?'],
-    hot: true,
     spec: { kind: 'matrix', rows: 'platform', cols: 'location_tier', measure: 'count' },
   },
   {
@@ -64,7 +63,6 @@ export const PRESETS: Preset[] = [
     example:
       'If “Tropical & Subtropical Moist Broadleaf Forests” has a handful of TLS Datasets and no ULS, the Catalog barely sees rainforest, and never from above. Biomes come from the 3Dtrees catalogue, from each Dataset’s location.',
     try: ['Which biome has the most drone data?', 'Select boreal forest: which countries and years is it?'],
-    hot: true,
     spec: { kind: 'matrix', rows: 'biome', cols: 'platform', measure: 'count' },
   },
   {
@@ -82,9 +80,9 @@ export const PRESETS: Preset[] = [
     title: 'How densely was each platform scanned?',
     howToRead: 'One histogram per platform, on one shared log axis.',
     example:
-      'If TLS peaks near 10,000 pts/m² and ULS near 300, a model trained on TLS sees about 30× more detail per square metre than it will on drone data.',
+      'If TLS peaks near 60,000 pts/m² and ULS near 800, a model trained on TLS sees about 70× more detail per square metre than it will on drone data. Density is per square metre of footprint, the ground the points actually cover.',
     try: ['Select the densest TLS Datasets: are they single trees or plots?'],
-    hot: true,
+    hot: 7,
     spec: { kind: 'histogram', descriptor: 'point_density_m2', color: null, facet: 'platform', log: true, bins: 28 },
   },
   {
@@ -104,6 +102,43 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'histogram', descriptor: 'height_range_m', color: 'platform', facet: null, log: true, bins: 36 },
   },
   {
+    id: 'method-agreement',
+    short: 'Method agreement',
+    title: 'Do the Methods find the same trees?',
+    howToRead: 'Tree-matching F1 between SegmentAnyTree and ForestMamba on the same points, stacked by platform. 1 = the same trees; 0 = none in common.',
+    example:
+      'If the Methods count about as many trees per hectare but the F1 sits near 0.5, they agree on how many trees there are, not on which points belong to which tree. Tree-level descriptors then depend on the Method you pick.',
+    try: ['Select F1 below 0.3: which platforms and campaigns are they?', 'Compare with the stem-density scatter: do the low-F1 Datasets also disagree on counts?'],
+    hot: 6,
+    spec: { kind: 'histogram', descriptor: 'agreement_with_others[segmentanytree]', color: 'platform', facet: null, log: false, bins: 20 },
+  },
+  {
+    id: 'methods-stems',
+    short: 'Stem density: SegmentAnyTree vs ForestMamba',
+    title: 'Do the Methods count the same number of trees?',
+    howToRead: 'Trees per hectare of footprint from each Method, on log axes. Points on the dashed line agree.',
+    example: 'A tight band along the line with a few points far off means the Methods mostly agree on counts; the far points are where one Method merges or splits trees.',
+    try: ['Colour by platform: does one platform drift off the line?'],
+    spec: { kind: 'scatter', x: 'stem_density_per_ha[forestmamba]', y: 'stem_density_per_ha[segmentanytree]', color: 'platform', logX: true, logY: true, diagonal: true },
+  },
+  {
+    id: 'data-holes',
+    short: 'Data holes per platform',
+    title: 'How much of each scan is empty inside?',
+    howToRead: 'Share of one-metre cells inside the scanned area that hold no points, one histogram per platform.',
+    example: 'Most scans are near 0. A Dataset with 40% holes is patchy: canopy, terrain and tree descriptors there describe part of the plot only.',
+    try: ['Select Datasets with many holes: are they cropped tiles of one campaign?'],
+    spec: { kind: 'histogram', descriptor: 'data_hole_share', color: null, facet: 'platform', log: false, bins: 20 },
+  },
+  {
+    id: 'occlusion',
+    short: 'Understory occlusion (audit)',
+    title: 'How much of the understory did the scanner miss?',
+    howToRead: 'Understory occlusion estimated in the 3Dtrees audit, stacked by platform. Only audited Datasets have it.',
+    example: 'Drone scans see the crowns but little below them: if ULS piles up at high occlusion, stems and understory descriptors from ULS are guesses.',
+    spec: { kind: 'histogram', descriptor: 'understory_occlusion_percent', color: 'platform', facet: null, log: false, bins: 20 },
+  },
+  {
     id: 'campaigns',
     short: 'Largest campaigns',
     title: 'Which campaigns dominate?',
@@ -111,7 +146,7 @@ export const PRESETS: Preset[] = [
     example:
       'If one collection holds 200 Datasets, those Datasets are not independent: same site, sensor and team. Counting them as 200 forests overstates how varied the Catalog is.',
     try: ['Which campaigns would dominate a training set picked at random?'],
-    hot: true,
+    hot: 8,
     spec: { kind: 'bars', rows: 'collection', color: 'platform', measure: 'count', normalize: false, top: 15 },
   },
   {
@@ -156,7 +191,6 @@ export const PRESETS: Preset[] = [
     example:
       'A dense cluster in Central Europe with few points in the tropics says the Catalog mostly describes temperate forest. Pick a region with ⌘-drag, then see its platforms and years in other Views.',
     try: ['Select ULS: where in the world are they?', 'Which continents have no TLS at all?'],
-    hot: true,
     spec: { kind: 'map', color: 'platform' },
   },
   {
@@ -183,7 +217,6 @@ export const PRESETS: Preset[] = [
     example:
       'A Dataset with a height range of thousands of metres is not a giant forest: it has points far from the rest, often a wrong height datum or a stray echo. “Typical” is the middle range of the baseline group.',
     try: ['Pick one descriptor and look at its outliers alone.'],
-    hot: true,
     spec: { kind: 'outliers', descriptor: null, baseline: 'platform', threshold: 5, limit: 40 },
   },
   {
@@ -202,7 +235,7 @@ export const PRESETS: Preset[] = [
     example:
       'If tropical moist broadleaf forest is 40% of the world’s forest but 3% of our Datasets (×0.08), a model trained on the Catalog has barely seen the forest type that holds most of the world’s trees. World forest = Hansen tree cover 2000 ≥ 30%, sampled by area.',
     try: ['Count by area: do the big drone scans fill the gaps?', 'Select verified locations only: does the picture hold?'],
-    hot: true,
+    hot: 2,
     spec: { kind: 'world', variable: 'ref:biome', measure: 'count', top: 16 },
   },
   {
@@ -220,6 +253,7 @@ export const PRESETS: Preset[] = [
     howToRead: 'WorldClim mean annual temperature: world forest share per bin against ours.',
     example: 'A Catalog piled up at 5–10 °C with the warm bins near empty describes temperate Europe, not the world’s forests.',
     try: ['Switch the variable to annual precipitation.'],
+    hot: 3,
     spec: { kind: 'world', variable: 'ref:temp_mean_c', measure: 'count', top: 16 },
   },
   {
@@ -228,6 +262,7 @@ export const PRESETS: Preset[] = [
     title: 'Which parts of the world are missing?',
     howToRead: 'World regions (LSIB): their share of the world’s forest against ours.',
     example: 'Regions with a large grey bar and no Catalog bar are forests we have never scanned.',
+    hot: 1,
     spec: { kind: 'world', variable: 'ref:region', measure: 'count', top: 16 },
   },
   {
@@ -237,7 +272,7 @@ export const PRESETS: Preset[] = [
     howToRead: 'Biome and canopy-height pairs ranked by how much more of the world’s forest they hold than of our Datasets.',
     example: 'The top row is the largest piece of the world’s forest we under-sample. “0%” in red means we have no Dataset there at all.',
     try: ['Rank against a selection, e.g. ULS only.', 'Pair the biome with temperature or elevation instead.'],
-    hot: true,
+    hot: 4,
     spec: { kind: 'gaps', rows: 'ref:biome', cols: 'ref:canopy_height', measure: 'count', limit: 25 },
   },
   {
@@ -248,7 +283,7 @@ export const PRESETS: Preset[] = [
     example:
       'A plot whose LiDAR says 35 m while the map says 2 m at its coordinates is probably not there: a wrong CRS, swapped coordinates or an approximate location. The flag needs both 10 m and a factor 2 of difference. Small plots in a patchy landscape can disagree honestly.',
     try: ['Colour by location quality: are the disagreeing ones mostly approximate?'],
-    hot: true,
+    hot: 5,
     spec: { kind: 'scatter', x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true },
   },
   {

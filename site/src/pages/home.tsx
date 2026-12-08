@@ -8,9 +8,10 @@ import { findOutliers } from '@/lib/quality';
 import { KIND_LABEL, PRESETS } from '@/lib/spec';
 import { AddView, KIND_ICON } from './mine';
 import { useExplore } from '@/state/explore';
+import { ourShares, worldShares } from '@/lib/world';
 
 export function HomePage() {
-  const { all, descriptors, state, openCard, lastSession, restore } = useExplore();
+  const { all, descriptors, world, state, openCard, lastSession, restore } = useExplore();
   const navigate = useNavigate();
   const list = useSnapshotList();
   const info = list.data?.snapshots.find((s) => s.id === state?.snapshot);
@@ -37,7 +38,6 @@ export function HomePage() {
   const top10 = groupsBy((d) => d.collection)
     .slice(0, 10)
     .reduce((x, y) => x + y, 0);
-  const located = all.filter((d) => d.lon != null).length;
   const dens = all
     .filter((d) => d.platform === 'TLS' && d.values.point_density_m2)
     .map((d) => d.values.point_density_m2!)
@@ -48,21 +48,47 @@ export function HomePage() {
     .sort((x, y) => x - y);
   const ratio = dens.length && densU.length ? dens[dens.length >> 1] / densU[densU.length >> 1] : null;
 
-  /** A headline number per featured example: what you would learn first. */
-  const HEADLINE: Record<string, string> = {
-    'platform-location': `${pct(stats.tls, all.length)} TLS`,
-    'biome-platform': `${new Set(all.map((d) => d.biome).filter(Boolean)).size} biomes, ${pct(all.filter((d) => d.biome?.startsWith('Temperate') || d.biome?.startsWith('Boreal')).length, all.length)} temperate or boreal`,
-    campaigns: `10 campaigns hold ${pct(top10, all.length)}`,
-    map: `${fmtCount(located)} located Datasets`,
-    density: ratio ? `TLS ${Math.round(ratio)}× denser than ULS` : 'Density by platform',
-    outliers: `${fmtCount(stats.flagged.size)} Datasets with outlier values`,
+  /** A share with one decimal when small, so 1.4% does not read as 1%. */
+  const share = (x: number) => (x > 0 && x < 0.1 ? `${(100 * x).toFixed(1)}%` : `${Math.round(100 * x)}%`);
+  /** The bin (or bin pair) with the largest world share minus ours. */
+  const worldGap = (vars: string[]) => {
+    if (!world) return null;
+    const w = worldShares(world, vars);
+    const { shares } = ourShares(all, vars, () => 1);
+    let best: [string, number, number] | null = null;
+    for (const [k, ws] of w) {
+      const os = shares.get(k) ?? 0;
+      if (!best || ws - os > best[1] - best[2]) best = [k, ws, os];
+    }
+    return best && { bin: best[0].replace(/ \| /g, ', '), world: share(best[1]), ours: share(best[2]) };
   };
-  const hot = PRESETS.filter((p) => p.hot);
+  const gapLine = (vars: string[], fallback: string) => {
+    const g = worldGap(vars);
+    return g ? `${g.bin}: ${g.world} of the world’s forest, ${g.ours} of ours` : fallback;
+  };
+  const suspect = all.filter((d) => d.reference?.location_check === 'suspect').length;
+  const checked = all.filter((d) => d.reference?.location_check).length;
+  const f1 = all
+    .map((d) => d.values['agreement_with_others[segmentanytree]'])
+    .filter((v): v is number => v != null)
+    .sort((x, y) => x - y);
+
+  /** A headline per featured example: what you would learn first. Computed from the data, so it follows the snapshot. */
+  const HEADLINE: Record<string, string> = {
+    'world-region': gapLine(['region'], 'Regions vs world forest'),
+    'world-biome': gapLine(['biome'], 'Biomes vs world forest'),
+    'world-climate': gapLine(['temp_mean_c'], 'Climate vs world forest').replace(/^([^:]+):/, '$1 °C:'),
+    'gaps-biome-height': gapLine(['biome', 'canopy_height'], 'Largest gaps').replace(/, ([^,]+): /, ', $1 m tall: '),
+    'location-check': checked ? `${fmtCount(suspect)} of ${fmtCount(checked)} Datasets disagree with the map` : 'LiDAR vs map',
+    'method-agreement': f1.length
+      ? `Median F1 ${f1[f1.length >> 1].toFixed(2)}; ${pct(f1.filter((v) => v < 0.5).length, f1.length)} below 0.5`
+      : 'Method agreement',
+    density: ratio ? `TLS ${Math.round(ratio)}× denser than ULS` : 'Density by platform',
+    campaigns: `10 campaigns hold ${pct(top10, all.length)}`,
+  };
+  const hot = PRESETS.filter((p) => p.hot).sort((a, b) => a.hot! - b.hot!);
   const coming = [
-    ['Canopy and terrain', 'Canopy height, cover, slope: computing on geos now.'],
-    ['Methods', 'SegmentAnyTree against ForestMamba on the same points.'],
     ['Clusters', 'Kinds of Datasets from clustering runs.'],
-    ['World gaps', 'Our share of each kind of forest against the world’s.'],
     ['AlphaEarth', 'World forests in embedding space, with our Datasets on top.'],
     ['Descriptors', 'Coverage, spread and redundancy per descriptor; the MVP shortlist.'],
   ];
@@ -115,7 +141,7 @@ export function HomePage() {
                 <Icon className="size-3.5" /> {KIND_LABEL[p.spec.kind]} example
               </div>
               <div className="text-sm font-medium">{p.title}</div>
-              <div className="text-2xl font-semibold tabular-nums">{HEADLINE[p.id]}</div>
+              <div className="text-lg font-semibold leading-snug tabular-nums">{HEADLINE[p.id]}</div>
               <div className="text-sm text-muted-foreground">{p.howToRead}</div>
               <div className="mt-auto pt-2 text-sm">
                 <span className="inline-flex items-center gap-1 font-medium">
@@ -165,11 +191,10 @@ export function HomePage() {
             {info?.created_at ? new Date(info.created_at).toLocaleString() : '–'} ({info?.builder}).
           </p>
           <p className="text-muted-foreground">
-            First snapshot: metadata and the COPC header only (platform, location, year, Methods, point count, bounding box).
-            Canopy, terrain, tree and quality descriptors arrive with the extractor package.
+            Metadata and the COPC header (platform, location, year, Methods), descriptors computed on geos (footprint, density,
+            canopy, terrain, data holes, trees and Method agreement) and world reference maps at each location (biome,
+            climate, canopy height, elevation), compared with a sample of the world’s forest.
           </p>
-          <h3 className="pt-1 font-medium">Changes</h3>
-          <p className="text-muted-foreground">No earlier snapshot to compare with yet.</p>
           <h3 className="pt-1 font-medium">Coming</h3>
           <ul className="space-y-1 text-muted-foreground">
             {coming.map(([label, text]) => (

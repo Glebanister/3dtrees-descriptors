@@ -28,6 +28,8 @@ SNAPSHOT_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-[0-9a-f]{4}$")
 VIEW_ID = re.compile(r"^[0-9a-z]{8}$")
 SNAPSHOT_FILES = {"datasets.json", "manifest.json", "references.json", "world.json", "alphaearth_coverage.png", "alphaearth_neighbours.bin"}
 MAX_VIEW_BYTES = 256 * 1024
+# Module workers (MapLibre's) need a JavaScript type; older Pythons do not know .mjs.
+mimetypes.add_type("text/javascript", ".mjs")
 
 
 def make_handler(data: Path, site: Path | None):

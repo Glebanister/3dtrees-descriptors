@@ -1,19 +1,15 @@
 import { useMemo } from 'react';
 import type { FeatureCollection } from 'geojson';
 import type { Dim } from '@/lib/dims';
-import { fmtCount, plural } from '@/lib/format';
-import { analogues, cellLabel, cells as toCells, covered, coveredShare, GAP, memberMask, REACH_HELP, reachByte, type Neighbours, type Reach } from '@/lib/coverage';
-import type { AlphaEarthType, WorldTable } from '@/lib/types';
+import { plural } from '@/lib/format';
+import { analogues, cellLabel, cells as toCells, covered, coveredShare, memberMask, REACH_HELP, reachByte, type Neighbours, type Reach } from '@/lib/coverage';
+import type { WorldTable } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { choice, MOD, type ChartProps } from './common';
-import { Scatter } from './scatter';
+import { CoverageSpace, mix } from './coverage-space';
 import { WorldMap } from './world-map';
 
 const CELL_DEG = 2;
-/** Forest that has an analogue: a quiet grey, so the map still shows where the world's forest is. */
-const COVERED = [148, 163, 184];
-const GAP_RGB = [234, 88, 12];
-const mix = (t: number) => `rgb(${COVERED.map((c, i) => Math.round(c + (GAP_RGB[i] - c) * t)).join(',')})`;
 
 interface Props extends ChartProps {
   world: WorldTable;
@@ -100,35 +96,13 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
   const byId = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
   const closest = (points: number[]) => analogues(nb, points, catalogMask, maxByte);
 
-  if (space === 'alphaearth') {
-    const labels = (ae.types ?? []).flatMap((t) => (t.center ? [{ xy: t.center, text: t.label.split(' · ')[0], tip: <TypeTip t={t} /> }] : []));
-    const gapXy = ae.xy.map((p, i) => (cov[i] === 0 ? p : null));
+  if (space === 'alphaearth')
     return (
       <>
         {header}
-        <Scatter
-          datasets={datasets}
-          sets={sets}
-          onChoose={onChoose}
-          marks={marks}
-          focus={focus}
-          x={{ id: 'alphaearth_x', label: 'AlphaEarth space, x', unit: '' }}
-          y={{ id: 'alphaearth_y', label: 'AlphaEarth space, y', unit: '' }}
-          color={color}
-          logX={false}
-          logY={false}
-          diagonal={false}
-          height={height}
-          density={[
-            { xy: ae.xy, label: `world forest (${fmtCount(world.points)} points)` },
-            { xy: gapXy, label: `no analogue in ${whose}`, color: GAP },
-          ]}
-          labels={labels}
-          footer={<>Near points look alike from space; numbers mark the centre of each AlphaEarth type (hover for what it is). {MOD}-drag to lasso Datasets; picks show on every other chart.</>}
-        />
+        <CoverageSpace world={world} nb={nb} cov={cov} catalogMask={catalogMask} maxByte={maxByte} whose={whose} color={color} height={height + 120} datasets={datasets} sets={sets} onChoose={onChoose} marks={marks} focus={focus} />
       </>
     );
-  }
 
   return (
     <>
@@ -184,27 +158,3 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
   );
 }
 
-const pct = (v: number) => `${Math.round(v * 100)}%`;
-const list = (xs: [string, number][]) => xs.filter(([, v]) => v >= 0.01).map(([k, v]) => `${k} ${pct(v)}`).join('; ');
-
-/** What a k-means type is, read off the reference maps at its world forest points. */
-function TypeTip({ t }: { t: AlphaEarthType }) {
-  const m = t.medians;
-  const med = [
-    m.temp_mean_c != null && `${m.temp_mean_c.toFixed(1)} °C`,
-    m.precip_mm != null && `${Math.round(m.precip_mm)} mm/yr`,
-    m.canopy_height != null && `canopy ${Math.round(m.canopy_height)} m`,
-    m.tree_cover != null && `tree cover ${Math.round(m.tree_cover)}%`,
-    m.elevation_m != null && `${Math.round(m.elevation_m)} m a.s.l.`,
-  ].filter(Boolean);
-  return (
-    <>
-      <div className="font-medium">AlphaEarth type {t.label}</div>
-      <div>{pct(t.world_share)} of world forest</div>
-      <div>Median: {med.join(', ')}</div>
-      {t.biomes.length > 0 && <div>Biomes: {list(t.biomes)}</div>}
-      {t.regions.length > 0 && <div>Regions: {list(t.regions)}</div>}
-      {t.countries.length > 0 && <div>Countries: {list(t.countries)}</div>}
-    </>
-  );
-}

@@ -423,3 +423,69 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
     }
   }
 }
+
+/** A ready-made Scatter pair: what it compares and how to draw it. */
+export interface ScatterPair {
+  x: string;
+  y: string;
+  label: string;
+  group: string;
+  logX: boolean;
+  logY: boolean;
+  diagonal: boolean;
+}
+
+// Our descriptor (y) against the world map read at the same place (x).
+const WORLD_PAIRS: [x: string, y: string, label: string][] = [
+  ['map_canopy_height_p95', 'lidar_canopy_height_p95', 'Canopy height: LiDAR vs ETH map'],
+  ['map_canopy_height_p95', 'canopy_height_p95', 'Canopy height: canopy model vs ETH map'],
+  ['map_slope_deg', 'slope_mean_deg', 'Slope: ours vs Copernicus DEM'],
+  ['map_tree_cover', 'canopy_cover', 'Canopy cover: ours vs Hansen tree cover'],
+];
+// Two of our own descriptors that should tell the same story.
+const OWN_PAIRS: [x: string, y: string, label: string][] = [
+  ['canopy_height_p95', 'lidar_canopy_height_p95', 'Canopy height: LiDAR vs canopy model'],
+  ['canopy_occlusion_percent', 'understory_occlusion_percent', 'Occlusion: understory vs canopy'],
+];
+
+const variant = (id: string) => /^(.*)\[(.+)\]$/.exec(id);
+
+/**
+ * The common pairs among the descriptors this snapshot has: ours vs world maps, Method vs
+ * Method (any id with two variants) and bounding-box estimate vs computed value.
+ */
+export function scatterPairs(descriptors: (Named & { unit: string; skewed: boolean })[]): ScatterPair[] {
+  const byId = new Map(descriptors.map((d) => [d.id, d]));
+  const make = (x: string, y: string, label: string, group: string): ScatterPair | null => {
+    const dx = byId.get(x);
+    const dy = byId.get(y);
+    if (!dx || !dy) return null;
+    return { x, y, label, group, logX: dx.skewed, logY: dy.skewed, diagonal: dx.unit === dy.unit };
+  };
+  const out: (ScatterPair | null)[] = [];
+  for (const [x, y, l] of WORLD_PAIRS) out.push(make(x, y, l, 'Ours vs world maps'));
+  const methods = new Map<string, string[]>();
+  for (const d of descriptors) {
+    const m = variant(d.id);
+    if (m && !m[1].endsWith('_bbox')) methods.set(m[1], [...(methods.get(m[1]) ?? []), d.id]);
+  }
+  for (const ids of methods.values())
+    for (let i = 0; i < ids.length; i++)
+      for (let j = i + 1; j < ids.length; j++) {
+        const base = byId.get(ids[i])!.label.replace(/\s*\([^)]*\)$/, '');
+        const name = (id: string) => /\(([^)]*)\)$/.exec(byId.get(id)!.label)?.[1] ?? variant(id)![2];
+        out.push(make(ids[i], ids[j], `${base}: ${name(ids[j])} vs ${name(ids[i])}`, 'Method vs Method'));
+      }
+  for (const [x, y, l] of OWN_PAIRS) out.push(make(x, y, l, 'Ours vs ours'));
+  for (const d of descriptors) {
+    const m = variant(d.id);
+    const bbox = m ? `${m[1]}_bbox[${m[2]}]` : `${d.id}_bbox`;
+    if (byId.has(bbox)) out.push(make(bbox, d.id, `${d.label}: computed vs bounding-box estimate`, 'Ours vs ours'));
+  }
+  return out.filter((p): p is ScatterPair => p !== null);
+}
+
+/** The pair a Scatter shows, in either orientation. */
+export function pairIndex(pairs: ScatterPair[], x: string, y: string): number {
+  return pairs.findIndex((p) => (p.x === x && p.y === y) || (p.x === y && p.y === x));
+}

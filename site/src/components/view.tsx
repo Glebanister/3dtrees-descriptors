@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, CircleHelp, Copy, Maximize2, NotebookPen, Pin, RotateCcw, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Maximize2, NotebookPen, Pin, RotateCcw, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -22,7 +22,7 @@ import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, plural } from '@/lib/format';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
 import { evaluate, type Evaluated, type Rule } from '@/lib/selection';
-import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, preset as findPreset, sameSpec, type ChartSpec } from '@/lib/spec';
+import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, pairIndex, preset as findPreset, sameSpec, scatterPairs, type ChartSpec, type ScatterPair } from '@/lib/spec';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
@@ -719,20 +719,23 @@ function useViewBody(
       const pts = all.filter((d) => ok(d.values[spec.x], spec.logX) && ok(d.values[spec.y], spec.logY));
       return {
         chart: (
-          <Scatter
-            datasets={all}
-            sets={sets}
-            onChoose={onChoose}
-            marks={marks}
-            focus={focus}
-            x={{ id: spec.x, label: dx?.label ?? spec.x, unit: dx?.unit ?? '' }}
-            y={{ id: spec.y, label: dy?.label ?? spec.y, unit: dy?.unit ?? '' }}
-            color={spec.color ? getDim(spec.color) : null}
-            logX={spec.logX}
-            logY={spec.logY}
-            diagonal={spec.diagonal}
-            height={full ? 460 : 320}
-          />
+          <>
+            <PairBar spec={spec} descriptors={descriptors} onSpec={onSpec} />
+            <Scatter
+              datasets={all}
+              sets={sets}
+              onChoose={onChoose}
+              marks={marks}
+              focus={focus}
+              x={{ id: spec.x, label: dx?.label ?? spec.x, unit: dx?.unit ?? '' }}
+              y={{ id: spec.y, label: dy?.label ?? spec.y, unit: dy?.unit ?? '' }}
+              color={spec.color ? getDim(spec.color) : null}
+              logX={spec.logX}
+              logY={spec.logY}
+              diagonal={spec.diagonal}
+              height={full ? 460 : 320}
+            />
+          </>
         ),
         coverage: { shown: pts.length, total, missing: [[`without both values${spec.logX || spec.logY ? ' (or ≤ 0 on a log axis)' : ''}`, total - pts.length]] },
         perSet: shownIn(new Set(pts.map((d) => d.id))),
@@ -967,6 +970,9 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
       return (
         <>
           <DescriptorSelect label="X" value={spec.x} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, x: v })} />
+          <button type="button" title="Swap X and Y" aria-label="Swap X and Y" className={squareBtn} onClick={() => onChange({ ...spec, x: spec.y, y: spec.x, logX: spec.logY, logY: spec.logX })}>
+            <ArrowLeftRight className="size-4" />
+          </button>
           <DescriptorSelect label="Y" value={spec.y} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, y: v })} />
           <DimSelect label="Colour" value={spec.color} allowNone="None" onChange={(color) => onChange({ ...spec, color })} />
           <CheckField label="Log X" value={spec.logX} onChange={(logX) => onChange({ ...spec, logX })} />
@@ -978,3 +984,46 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
 }
 
 const isRef = (k: DimKey) => k.startsWith(REF);
+
+const squareBtn = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground hover:text-foreground';
+
+/**
+ * Above every Scatter: step through the common pairs (ours vs world maps, Method vs Method, …)
+ * or jump to one. Any other X and Y, set in the settings, shows as a custom pair.
+ */
+function PairBar({ spec, descriptors, onSpec }: { spec: Extract<ChartSpec, { kind: 'scatter' }>; descriptors: DescriptorDef[]; onSpec: (s: ChartSpec) => void }) {
+  const pairs = useMemo(() => scatterPairs(descriptors), [descriptors]);
+  if (!pairs.length) return null;
+  const at = pairIndex(pairs, spec.x, spec.y);
+  const go = (p: ScatterPair) => onSpec({ ...spec, x: p.x, y: p.y, logX: p.logX, logY: p.logY, diagonal: p.diagonal });
+  const step = (by: number) => go(pairs[at < 0 ? (by > 0 ? 0 : pairs.length - 1) : (at + by + pairs.length) % pairs.length]);
+  const groups = [...new Set(pairs.map((p) => p.group))];
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <span>Pair</span>
+      <span className="flex min-w-0 max-w-full items-center gap-1">
+        <button type="button" title="Previous pair" aria-label="Previous pair" className={squareBtn} onClick={() => step(-1)}>
+          <ChevronLeft className="size-4" />
+        </button>
+        <select className={cn(selectCls, 'min-w-0 max-w-80 flex-1')} value={at} aria-label="Common pairs" onChange={(e) => Number(e.target.value) >= 0 && go(pairs[Number(e.target.value)])}>
+          {at < 0 && <option value={-1}>Custom pair (X and Y in the settings)</option>}
+          {groups.map((g) => (
+            <optgroup key={g} label={g}>
+              {pairs.map((p, i) =>
+                p.group === g ? (
+                  <option key={i} value={i}>
+                    {p.label}
+                  </option>
+                ) : null,
+              )}
+            </optgroup>
+          ))}
+        </select>
+        <button type="button" title="Next pair" aria-label="Next pair" className={squareBtn} onClick={() => step(1)}>
+          <ChevronRight className="size-4" />
+        </button>
+      </span>
+      <span>{at < 0 ? `${pairs.length} common pairs` : `${at + 1} of ${pairs.length}`}</span>
+    </div>
+  );
+}

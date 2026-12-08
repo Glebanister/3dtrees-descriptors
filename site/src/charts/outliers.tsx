@@ -26,7 +26,8 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
   const allPicked = ids.length > 0 && ids.every((id) => ringOf(id));
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Fixed height: the selections toggle appears with the first selection and must not push the rows down. */}
+      <div className="flex min-h-[30px] flex-wrap items-center justify-between gap-2">
         {header}
         {ids.length > 0 && (
           <button

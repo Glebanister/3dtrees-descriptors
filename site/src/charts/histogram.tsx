@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { scaleLinear, scaleLog } from 'd3-scale';
+import { SELECTION_IDS } from '@/lib/selection';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
 import { choice, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
@@ -215,35 +216,43 @@ export function Histogram({
               </g>
             );
           })}
-          {marks.flatMap((mk, mi) =>
-            mk.rule.type === 'range' && mk.rule.descriptor === descriptor
-              ? mk.rule.ranges.map(([lo, hi], ri) => {
-                  // A ring around the picked bars, in the selection's colour.
-                  const a = Math.max(xDom[0], integer ? lo - 0.5 : lo);
-                  const b = Math.min(xDom[1], integer ? hi + 0.5 : hi);
-                  if (!(b > a) || (log && a <= 0)) return null;
-                  const x0 = x(a);
-                  const x1 = x(b);
-                  const tallest = Math.max(0, ...layout.filter((c) => c.hi > a && c.lo < b).map((c) => c.items.length));
-                  const yTop = Math.max(m.t - 3, y(tallest) - 4) - mi * 3;
-                  return (
-                    <rect
-                      key={`${mi}-${ri}`}
-                      pointerEvents="none"
-                      x={x0 - 2 - mi * 3}
-                      y={yTop}
-                      width={Math.max(4, x1 - x0 + 3 + mi * 6)}
-                      height={height - m.b - yTop + 1}
-                      rx={3}
-                      fill={mk.color}
-                      fillOpacity={0.06}
-                      stroke={mk.color}
-                      strokeWidth={2}
-                    />
-                  );
-                })
-              : [],
-          )}
+          {marks.flatMap((mk) => {
+            if (mk.rule.type !== 'range' || mk.rule.descriptor !== descriptor) return [];
+            // Neighbouring picked bins make one ring. Every ring spans the full height, and
+            // each selection's ring sits a little further inside, so none hides another.
+            const k = SELECTION_IDS.indexOf(mk.selection);
+            const spans = mk.rule.ranges
+              .map(([lo, hi]) => [Math.max(xDom[0], integer ? lo - 0.5 : lo), Math.min(xDom[1], integer ? hi + 0.5 : hi)] as [number, number])
+              .filter(([a, b]) => b > a && !(log && a <= 0))
+              .sort((p, q) => p[0] - q[0])
+              .reduce<[number, number][]>((acc, r) => {
+                const last = acc[acc.length - 1];
+                if (last && r[0] <= last[1] + 1e-9) last[1] = Math.max(last[1], r[1]);
+                else acc.push([...r]);
+                return acc;
+              }, []);
+            return spans.map(([a, b], ri) => {
+              const inset = 1 + k * 3;
+              const x0 = x(a) + inset - 1;
+              const w = Math.max(2, x(b) - x(a) - 2 * inset + 1);
+              const top = m.t - 4 + inset;
+              return (
+                <rect
+                  key={`${mk.selection}-${ri}`}
+                  pointerEvents="none"
+                  x={x0}
+                  y={top}
+                  width={w}
+                  height={Math.max(2, height - m.b - top - inset + 2)}
+                  rx={3}
+                  fill={mk.color}
+                  fillOpacity={0.06}
+                  stroke={mk.color}
+                  strokeWidth={2}
+                />
+              );
+            });
+          })}
           {sets.map((s) => {
             // The selection's own histogram, as a stepped outline.
             let d = '';

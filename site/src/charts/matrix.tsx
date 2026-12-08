@@ -42,7 +42,7 @@ export function Matrix({ datasets, sets, onChoose, marks = [], focus, rows, cols
               const items = cell(r, c);
               const v = sum(items);
               const shade = v / max;
-              const ring = marks.find(
+              const rings = marks.filter(
                 (mk) =>
                   (mk.rule.type === 'cells' && mk.rule.rows === rows.key && mk.rule.cols === cols.key && mk.rule.cells.some(([a, b]) => a === r && b === c)) ||
                   (mk.rule.type === 'cats' && ((mk.rule.dim === rows.key && mk.rule.values.includes(r)) || (mk.rule.dim === cols.key && mk.rule.values.includes(c)))),
@@ -70,8 +70,14 @@ export function Matrix({ datasets, sets, onChoose, marks = [], focus, rows, cols
                     style={{
                       background: `color-mix(in oklab, var(--base-mark) ${Math.round(6 + shade * (sets.length ? 40 : 72))}%, transparent)`,
                       color: !sets.length && shade > 0.55 ? 'var(--background)' : undefined,
-                      outline: ring ? `2px solid ${ring.color}` : undefined,
-                      outlineOffset: 1,
+                      // One inset ring per selection that picked it, nested A, B, C from the edge.
+                      boxShadow: rings.length
+                        ? [...rings]
+                            .sort((p, q) => p.selection.localeCompare(q.selection))
+                            .flatMap((rg, i) => [`inset 0 0 0 ${2 + i * 3}px ${rg.color}`, `inset 0 0 0 ${3 + i * 3}px var(--card)`])
+                            .slice(0, -1)
+                            .join(', ')
+                        : undefined,
                     }}
                   >
                     <span className="text-sm font-medium">{v ? fmt(v) : '0'}</span>

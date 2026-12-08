@@ -301,7 +301,7 @@ function FilterEditor({ rule, onChange }: { rule: Extract<Rule, { type: 'filter'
           <option value="none">No Method output</option>
         </select>
       </div>
-      {isEmptyFilter(rule) && <div className="text-[10px] text-muted-foreground">All Datasets; narrow with the filters above.</div>}
+      {isEmptyFilter(rule) && <div className="text-[10px] text-muted-foreground">Nothing yet: {MOD}-click a chart, or set a filter above.</div>}
     </div>
   );
 }

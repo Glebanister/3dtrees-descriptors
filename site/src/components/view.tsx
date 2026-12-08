@@ -80,7 +80,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
       : setInspect({ x: c.x + 8, y: c.y + 8, title: c.label, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
   // Where this chart's picks are: each shown selection's step made here.
   const marks: Mark[] = shown.flatMap((e) =>
-    e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color })),
+    e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color, selection: e.selection.id })),
   );
   const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s), inspect?.pick?.view === viewKey ? inspect.pick.rule : undefined);
 

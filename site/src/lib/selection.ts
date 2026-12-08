@@ -88,6 +88,9 @@ export interface Evaluated {
 }
 
 export function evaluate(sel: Selection, all: Dataset[]): Evaluated {
+  // Neither filtered nor picked yet: it holds nothing, rather than the whole Catalog.
+  if (sel.steps.every((st) => st.paused || isEmptyFilter(st.rule)))
+    return { selection: sel, color: SELECTION_COLOR[sel.id], members: new Set(), funnel: sel.steps.map(() => 0) };
   let current = all;
   const funnel: number[] = [];
   for (const step of sel.steps) {

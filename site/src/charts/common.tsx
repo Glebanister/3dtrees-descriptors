@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { Evaluated, Rule } from '@/lib/selection';
+import type { Evaluated, Rule, SelectionId } from '@/lib/selection';
 import type { Dataset } from '@/lib/types';
 
 /** Width of a container, kept current on resize. */
@@ -72,6 +72,8 @@ export function choice(rule: Rule, ids: number[], label: string, e: { clientX: n
 export interface Mark {
   rule: Rule;
   color: string;
+  /** Whose pick it is: rings of different selections nest by this order. */
+  selection: SelectionId;
 }
 
 /** What every chart gets besides its own settings. */

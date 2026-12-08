@@ -71,9 +71,9 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows,
               return { ck, ci, seg, sx, w };
             });
             const rings = marks.flatMap((mk) => {
-              if (mk.rule.type === 'cats' && mk.rule.dim === rows.key && mk.rule.values.includes(r)) return [{ color: mk.color, x: labelWidth, w: total * scale }];
+              if (mk.rule.type === 'cats' && mk.rule.dim === rows.key && mk.rule.values.includes(r)) return [{ color: mk.color, k: SELECTION_IDS.indexOf(mk.selection), x: labelWidth, w: total * scale }];
               if (mk.rule.type === 'cells' && mk.rule.rows === rows.key && color && mk.rule.cols === color.key)
-                return segs.filter((g) => g.w > 0 && (mk.rule as { cells: [string, string][] }).cells.some(([a, c]) => a === r && c === g.ck)).map((g) => ({ color: mk.color, x: g.sx, w: g.w }));
+                return segs.filter((g) => g.w > 0 && (mk.rule as { cells: [string, string][] }).cells.some(([a, c]) => a === r && c === g.ck)).map((g) => ({ color: mk.color, k: SELECTION_IDS.indexOf(mk.selection), x: g.sx, w: g.w }));
               return [];
             });
             return (
@@ -125,7 +125,7 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows,
                   );
                 })}
                 {rings.map((g, gi) => (
-                  <rect key={`ring${gi}`} x={g.x - 2 - gi * 3} y={1 - gi * 3} width={Math.max(4, g.w + 3 + gi * 6)} height={22 + gi * 6} rx={3} fill="none" stroke={g.color} strokeWidth={2} pointerEvents="none" />
+                  <rect key={`ring${gi}`} x={g.x - 2 + g.k * 3} y={1 + g.k * 3} width={Math.max(2, g.w + 3 - g.k * 6)} height={Math.max(2, 22 - g.k * 6)} rx={3} fill="none" stroke={g.color} strokeWidth={2} pointerEvents="none" />
                 ))}
                 {sets.map((s) => {
                   const n = sum(items.filter((d) => s.members.has(d.id)));

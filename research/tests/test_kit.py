@@ -29,8 +29,16 @@ def test_selection_is_and_of_steps(df):
 
 
 def test_paused_step_is_skipped(df):
-    sel = {"id": "B", "steps": [{"id": "s", "rule": {"type": "ids", "ids": [1]}, "paused": True}]}
-    assert kit.apply_selections(df, [sel])["in_B"].all()
+    sel = {"id": "B", "steps": [
+        {"id": "filter", "rule": {"type": "filter", "platforms": ["TLS"], "location": "all", "methods": "any"}},
+        {"id": "s", "rule": {"type": "ids", "ids": [1]}, "paused": True},
+    ]}
+    assert kit.apply_selections(df, [sel])["in_B"].sum() == (df["platform"] == "TLS").sum()
+
+
+def test_new_selection_holds_nothing(df):
+    sel = {"id": "B", "steps": [{"id": "filter", "rule": {"type": "filter", "platforms": [], "location": "all", "methods": "any"}}]}
+    assert not kit.apply_selections(df, [sel])["in_B"].any()
 
 
 def test_bins_partition_the_values(df):

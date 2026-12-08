@@ -58,12 +58,19 @@ def mask(df: pd.DataFrame, rule: dict) -> pd.Series:
 
 
 def selection_mask(df: pd.DataFrame, selection: dict) -> pd.Series:
-    """All unpaused steps of one selection, ANDed."""
+    """All unpaused steps of one selection, ANDed. A selection that neither filters nor
+    picks anything holds no Datasets yet (as on the site), not the whole Catalog."""
+    active = [s["rule"] for s in selection["steps"] if not s.get("paused")]
+    if all(_empty_filter(r) for r in active):
+        return pd.Series(False, index=df.index)
     m = pd.Series(True, index=df.index)
-    for step in selection["steps"]:
-        if not step.get("paused"):
-            m &= mask(df, step["rule"])
+    for rule in active:
+        m &= mask(df, rule)
     return m
+
+
+def _empty_filter(rule: dict) -> bool:
+    return rule["type"] == "filter" and not rule.get("platforms") and rule.get("location", "all") == "all" and rule.get("methods", "any") == "any"
 
 
 def apply_selections(df: pd.DataFrame, selections: list[dict]) -> pd.DataFrame:

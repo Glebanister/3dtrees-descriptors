@@ -259,6 +259,8 @@ def main() -> int:
                  and (v != "alphaearth_type" or args.alphaearth)]
     ae = load_alphaearth(args.alphaearth, world_raw, foot_raw) if args.alphaearth else None
     combo_vars = COMBO_VARS + (["alphaearth_type"] if ae else [])
+    if ae:
+        ae["meta"]["types"] = name_types(world_raw, list(foot_raw.values()), names, ae["world_xy"])
 
     world = [(names.row(r), 1.0) for r in world_raw]
 
@@ -533,6 +535,83 @@ def neighbours(folder: Path, a, world_raw: list[dict], close: float) -> dict:
                      "max_distance": far, "datasets": [int(i) for i in fid],
                      "layout": "float32 lon[N], float32 lat[N], uint32 offsets[N+1], uint16 dataset[P], "
                                "uint8 distance[P] (byte / 255 x max_distance); little-endian"}}
+
+
+BIOME_SHORT = {
+    "Tropical & Subtropical Moist Broadleaf Forests": "Tropical moist",
+    "Tropical & Subtropical Dry Broadleaf Forests": "Tropical dry",
+    "Tropical & Subtropical Coniferous Forests": "Tropical conifer",
+    "Temperate Broadleaf & Mixed Forests": "Temperate broadleaf",
+    "Temperate Conifer Forests": "Temperate conifer",
+    "Boreal Forests/Taiga": "Boreal",
+    "Tropical & Subtropical Grasslands, Savannas & Shrublands": "Tropical savanna",
+    "Temperate Grasslands, Savannas & Shrublands": "Temperate savanna",
+    "Flooded Grasslands & Savannas": "Flooded savanna",
+    "Montane Grasslands & Shrublands": "Montane",
+    "Tundra": "Tundra",
+    "Mediterranean Forests, Woodlands & Scrub": "Mediterranean",
+    "Deserts & Xeric Shrublands": "Dry shrubland",
+    "Mangroves": "Mangroves",
+}
+
+
+def name_types(world_raw: list[dict], foot_rows: list[dict], names: Names, world_xy: list) -> list[dict]:
+    """Describe each k-means type by the world forest in it, and rename "Type 03" to a readable
+    label ("03 · Boreal, N Asia · −2 °C · 480 mm · 14 m") on the world and footprint rows.
+
+    The profile is what the reference maps say about the type's world points: biome, region,
+    median climate and canopy, and where the type sits in AlphaEarth space (median x, y).
+    """
+    import statistics as st
+
+    groups: dict[str, list[int]] = defaultdict(list)
+    for i, r in enumerate(world_raw):
+        if r.get("alphaearth_type"):
+            groups[r["alphaearth_type"]].append(i)
+    total = sum(len(g) for g in groups.values())
+    binned = [names.row(r) for r in world_raw]
+
+    def top(idx: list[int], var: str, n: int) -> list[list]:
+        c: dict[str, int] = defaultdict(int)
+        for i in idx:
+            if binned[i].get(var) and binned[i][var] != "N/A":
+                c[binned[i][var]] += 1
+        return [[k, round(v / len(idx), 3)] for k, v in sorted(c.items(), key=lambda kv: -kv[1])[:n]]
+
+    def med(idx: list[int], col: str) -> float | None:
+        v = [x for i in idx if (x := fnum(world_raw[i].get(col))) is not None]
+        return round(st.median(v), 1) if v else None
+
+    types, rename = [], {}
+    for old in sorted(groups):
+        idx = groups[old]
+        biomes = top(idx, "biome", 3)
+        regions = top(idx, "region", 3)
+        p = {"temp_mean_c": med(idx, "temp_mean_c"), "precip_mm": med(idx, "precip_mm"),
+             "canopy_height": med(idx, "canopy_height"), "tree_cover": med(idx, "tree_cover"),
+             "elevation_m": med(idx, "elevation_m")}
+        bits = [old.removeprefix("Type ")]
+        if biomes:
+            bits.append(BIOME_SHORT.get(biomes[0][0], biomes[0][0]))
+        if regions:  # one region when it holds most of the type, else the top two
+            bits[-1] += ", " + (regions[0][0] if regions[0][1] >= 0.5 else "/".join(r[0] for r in regions[:2]))
+        if p["temp_mean_c"] is not None:
+            bits.append(f"{p['temp_mean_c']:.0f} °C".replace("-", "−"))
+        if p["precip_mm"] is not None:
+            bits.append(f"{round(p['precip_mm'], -1):.0f} mm")
+        if p["canopy_height"] is not None:
+            bits.append(f"{p['canopy_height']:.0f} m")
+        label = " · ".join(bits)
+        rename[old] = label
+        xy = [world_xy[i] for i in idx if world_xy[i] is not None]
+        types.append({"label": label, "world_share": round(len(idx) / total, 4), "biomes": biomes,
+                      "regions": regions, "countries": top(idx, "country", 3),
+                      "medians": p,
+                      "center": [round(st.median(q[0] for q in xy), 3), round(st.median(q[1] for q in xy), 3)] if xy else None})
+    for r in [*world_raw, *foot_rows]:
+        if r.get("alphaearth_type") in rename:
+            r["alphaearth_type"] = rename[r["alphaearth_type"]]
+    return types
 
 
 def load_alphaearth(folder: Path, world_raw: list[dict], foot_raw: dict) -> dict:

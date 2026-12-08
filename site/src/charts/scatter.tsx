@@ -17,6 +17,8 @@ interface Props extends ChartProps {
   height: number;
   /** Point clouds drawn as density behind the Datasets, in the same x/y space (e.g. world forest in AlphaEarth space). */
   density?: DensityLayer[];
+  /** Text labels in data space with a hover tip (e.g. AlphaEarth types at their centres). */
+  labels?: { xy: [number, number]; text: string; tip: React.ReactNode }[];
   /** Under the chart, after the legend; replaces the default line. */
   footer?: React.ReactNode;
 }
@@ -59,7 +61,7 @@ export interface DensityLayer {
   color?: string;
 }
 
-export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, logX, logY, diagonal, height, density = [], footer }: Props) {
+export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, logX, logY, diagonal, height, density = [], labels = [], footer }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const [lasso, setLassoState] = useState<[number, number][] | null>(null);
@@ -237,6 +239,21 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
               fillOpacity={density[c.layer].color ? 0.15 + 0.7 * c.o : 0.04 + 0.32 * c.o}
               pointerEvents="none"
             />
+          ))}
+          {labels.map((l) => (
+            <text
+              key={l.text}
+              x={sx(l.xy[0])}
+              y={sy(l.xy[1])}
+              dy="0.35em"
+              textAnchor="middle"
+              className="cursor-help fill-foreground text-[10px] font-medium"
+              style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}
+              onMouseMove={(e) => setTip({ ...localPoint(e, ref.current), content: l.tip })}
+              onMouseLeave={() => setTip(null)}
+            >
+              {l.text}
+            </text>
           ))}
           {diagonal && <line x1={sx(Math.max(x0, y0))} y1={sy(Math.max(x0, y0))} x2={sx(Math.min(x1, y1))} y2={sy(Math.min(x1, y1))} stroke="currentColor" strokeDasharray="4 3" className="text-muted-foreground" />}
           {pts.map((d) => {

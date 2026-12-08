@@ -3,7 +3,7 @@ import type { FeatureCollection } from 'geojson';
 import type { Dim } from '@/lib/dims';
 import { fmtCount, plural } from '@/lib/format';
 import { analogues, cellLabel, cells as toCells, covered, coveredShare, GAP, memberMask, REACH_HELP, reachByte, type Neighbours, type Reach } from '@/lib/coverage';
-import type { WorldTable } from '@/lib/types';
+import type { AlphaEarthType, WorldTable } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { choice, MOD, type ChartProps } from './common';
 import { Scatter } from './scatter';
@@ -101,6 +101,7 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
   const closest = (points: number[]) => analogues(nb, points, catalogMask, maxByte);
 
   if (space === 'alphaearth') {
+    const labels = (ae.types ?? []).flatMap((t) => (t.center ? [{ xy: t.center, text: t.label.split(' · ')[0], tip: <TypeTip t={t} /> }] : []));
     const gapXy = ae.xy.map((p, i) => (cov[i] === 0 ? p : null));
     return (
       <>
@@ -122,7 +123,8 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
             { xy: ae.xy, label: `world forest (${fmtCount(world.points)} points)` },
             { xy: gapXy, label: `no analogue in ${whose}`, color: GAP },
           ]}
-          footer={<>Near points look alike from space. {MOD}-drag to lasso Datasets; picks show on every other chart.</>}
+          labels={labels}
+          footer={<>Near points look alike from space; numbers mark the centre of each AlphaEarth type (hover for what it is). {MOD}-drag to lasso Datasets; picks show on every other chart.</>}
         />
       </>
     );
@@ -178,6 +180,31 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
           ),
         }}
       />
+    </>
+  );
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const list = (xs: [string, number][]) => xs.filter(([, v]) => v >= 0.01).map(([k, v]) => `${k} ${pct(v)}`).join('; ');
+
+/** What a k-means type is, read off the reference maps at its world forest points. */
+function TypeTip({ t }: { t: AlphaEarthType }) {
+  const m = t.medians;
+  const med = [
+    m.temp_mean_c != null && `${m.temp_mean_c.toFixed(1)} °C`,
+    m.precip_mm != null && `${Math.round(m.precip_mm)} mm/yr`,
+    m.canopy_height != null && `canopy ${Math.round(m.canopy_height)} m`,
+    m.tree_cover != null && `tree cover ${Math.round(m.tree_cover)}%`,
+    m.elevation_m != null && `${Math.round(m.elevation_m)} m a.s.l.`,
+  ].filter(Boolean);
+  return (
+    <>
+      <div className="font-medium">AlphaEarth type {t.label}</div>
+      <div>{pct(t.world_share)} of world forest</div>
+      <div>Median: {med.join(', ')}</div>
+      {t.biomes.length > 0 && <div>Biomes: {list(t.biomes)}</div>}
+      {t.regions.length > 0 && <div>Regions: {list(t.regions)}</div>}
+      {t.countries.length > 0 && <div>Countries: {list(t.countries)}</div>}
     </>
   );
 }

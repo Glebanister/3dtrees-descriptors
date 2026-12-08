@@ -126,8 +126,23 @@ export interface AlphaEarthWorld {
   raster?: CoverageRaster;
   /** Reach thresholds (cosine distance) by name. */
   reach?: Record<'close' | 'medium' | 'far', number>;
+  /** k-means types: readable label and what the reference maps say about their world forest. */
+  types?: AlphaEarthType[];
   /** The neighbour pairs file; see lib/coverage.ts. */
   neighbours?: { file: string; points: number; pairs: number; max_distance: number; datasets: number[] };
+}
+
+export interface AlphaEarthType {
+  /** e.g. "03 · Boreal · −2 °C · 480 mm · 14 m"; the same string as the type's bin in world.json. */
+  label: string;
+  world_share: number;
+  /** Top entries with their share of the type's world points. */
+  biomes: [string, number][];
+  regions: [string, number][];
+  countries: [string, number][];
+  medians: Record<'temp_mean_c' | 'precip_mm' | 'canopy_height' | 'tree_cover' | 'elevation_m', number | null>;
+  /** Median position in AlphaEarth space. */
+  center: [number, number] | null;
 }
 
 export interface SnapshotData {

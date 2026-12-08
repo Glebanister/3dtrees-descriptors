@@ -16,7 +16,7 @@ import { download, REPO, slug, toMarimo } from '@/lib/export';
 import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, plural } from '@/lib/format';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
-import type { Evaluated, Rule } from '@/lib/selection';
+import { evaluate, type Evaluated, type Rule } from '@/lib/selection';
 import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, preset as findPreset, sameSpec, type ChartSpec } from '@/lib/spec';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -82,7 +82,17 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
   const marks: Mark[] = shown.flatMap((e) =>
     e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color, selection: e.selection.id })),
   );
-  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s), inspect?.pick?.view === viewKey ? inspect.pick.rule : undefined);
+  // A table must not filter itself by its own picks, or a ⌘-click would drop rows under the cursor.
+  const scopeSets = useMemo(
+    () =>
+      spec.kind === 'outliers'
+        ? shown
+            .map((e) => evaluate({ ...e.selection, steps: e.selection.steps.filter((st) => st.view !== viewKey) }, all))
+            .filter((e) => e.members.size > 0)
+        : shown,
+    [spec.kind, shown, viewKey, all],
+  );
+  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s), inspect?.pick?.view === viewKey ? inspect.pick.rule : undefined, scopeSets);
 
   return (
     <section className="rounded-xl border bg-card p-5">
@@ -365,6 +375,7 @@ function useViewBody(
   marks: Mark[],
   onSpec: (s: ChartSpec) => void,
   focus?: Rule,
+  scopeSets: Evaluated[] = sets,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
   // Kept in the spec, so the address carries it like any other setting.
   const outlierScope = spec.kind === 'outliers' ? (spec.scope ?? 'sets') : 'sets';
@@ -511,8 +522,9 @@ function useViewBody(
     case 'outliers': {
       const r = outliers!;
       const desc = spec.descriptor ? descriptors.find((d) => d.id === spec.descriptor) : null;
-      const inSets = sets.length > 0 && outlierScope === 'sets';
-      const rows = inSets ? r.outliers.filter((o) => sets.some((s) => s.members.has(o.dataset.id))) : r.outliers;
+      // Narrowed by the selections, leaving out the picks made in this table (see `scopeSets`).
+      const inSets = scopeSets.length > 0 && outlierScope === 'sets';
+      const rows = inSets ? r.outliers.filter((o) => scopeSets.some((s) => s.members.has(o.dataset.id))) : r.outliers;
       const header = sets.length ? (
         <div role="radiogroup" className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
           {(['sets', 'all'] as const).map((k) => (
@@ -533,9 +545,9 @@ function useViewBody(
       return {
         chart: <OutlierTable outliers={rows} descriptors={descriptors} baseline={spec.baseline} limit={spec.limit} sets={sets} onChoose={onChoose} marks={marks} focus={focus} header={header} />,
         coverage: {
-          shown: inSets ? sets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked,
-          total: inSets ? sets.reduce((n, s) => n + s.members.size, 0) : total,
-          missing: [[spec.baseline ? `in a ${getDim(spec.baseline).label.toLowerCase()} group with under ${MIN_GROUP} values, too few to judge` : `without a value${desc ? ` for ${desc.label}` : ''}`, (inSets ? sets.reduce((n, s) => n + s.members.size, 0) : total) - (inSets ? sets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked)]],
+          shown: inSets ? scopeSets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked,
+          total: inSets ? scopeSets.reduce((n, s) => n + s.members.size, 0) : total,
+          missing: [[spec.baseline ? `in a ${getDim(spec.baseline).label.toLowerCase()} group with under ${MIN_GROUP} values, too few to judge` : `without a value${desc ? ` for ${desc.label}` : ''}`, (inSets ? scopeSets.reduce((n, s) => n + s.members.size, 0) : total) - (inSets ? scopeSets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked)]],
           note: `${plural(rows.length, 'outlier value')} beyond ${spec.threshold} robust deviations${rows.length > spec.limit ? `; the ${spec.limit} strongest listed` : ''}. “Typical” is judged against the whole Catalog.`,
         },
         perSet: sets.length ? (

@@ -131,7 +131,7 @@ export function Histogram({
             })}
           <SetCounts sets={sets} items={items} fmt={fmtCount} />
           <div className="text-muted-foreground">
-            {dragging ? 'Release to select or list this range.' : 'Click or drag across bars to select or list a range; shift adds.'}
+            {dragging ? 'Release to pick this range.' : 'Click or drag across bars to pick a range, click a picked one to take it out; shift adds.'}
           </div>
         </>
       ),
@@ -216,25 +216,28 @@ export function Histogram({
           {marks.flatMap((mk, mi) =>
             mk.rule.type === 'range' && mk.rule.descriptor === descriptor
               ? mk.rule.ranges.map(([lo, hi], ri) => {
-                  // Where the pick is: a band over its range, with a bar along the top.
+                  // A ring around the picked bars, in the selection's colour.
                   const a = Math.max(xDom[0], integer ? lo - 0.5 : lo);
                   const b = Math.min(xDom[1], integer ? hi + 0.5 : hi);
                   if (!(b > a) || (log && a <= 0)) return null;
                   const x0 = x(a);
                   const x1 = x(b);
+                  const tallest = Math.max(0, ...layout.filter((c) => c.hi > a && c.lo < b).map((c) => c.items.length));
+                  const yTop = Math.max(m.t - 3, y(tallest) - 4) - mi * 3;
                   return (
-                    <g key={`${mi}-${ri}`} pointerEvents="none">
-                      <rect x={x0} y={m.t} width={Math.max(2, x1 - x0)} height={height - m.b - m.t} fill={mk.pending ? 'var(--foreground)' : mk.color} fillOpacity={0.1} />
-                      <rect
-                        x={x0}
-                        y={m.t - 4}
-                        width={Math.max(2, x1 - x0)}
-                        height={3}
-                        fill={mk.pending ? 'none' : mk.color}
-                        stroke={mk.pending ? 'var(--foreground)' : 'none'}
-                        strokeDasharray={mk.pending ? '3 2' : undefined}
-                      />
-                    </g>
+                    <rect
+                      key={`${mi}-${ri}`}
+                      pointerEvents="none"
+                      x={x0 - 2 - mi * 3}
+                      y={yTop}
+                      width={Math.max(4, x1 - x0 + 3 + mi * 6)}
+                      height={height - m.b - yTop + 1}
+                      rx={3}
+                      fill={mk.color}
+                      fillOpacity={0.06}
+                      stroke={mk.color}
+                      strokeWidth={2}
+                    />
                   );
                 })
               : [],

@@ -203,3 +203,44 @@ function uniqueCells(cells: [string, string][]): [string, string][] {
     return true;
   });
 }
+
+/**
+ * A click on something already picked in this View takes it out again; otherwise the
+ * click replaces the View's pick, or with shift (`widen`) adds to it. Null: nothing is
+ * left, so the step goes.
+ */
+export function toggle(old: Rule | undefined, pick: Rule, widenIt: boolean): Rule | null {
+  if (!old) return pick;
+  const left = without(old, pick);
+  if (left !== undefined) return left;
+  return widenIt ? widen(old, pick) : pick;
+}
+
+/** `old` minus `pick` when `old` already holds all of `pick`; undefined when it does not. */
+function without(old: Rule, pick: Rule): Rule | null | undefined {
+  const rest = <T,>(items: T[], gone: T[], key: (t: T) => string) => {
+    const g = new Set(gone.map(key));
+    if (![...g].every((k) => items.some((t) => key(t) === k))) return undefined;
+    return items.filter((t) => !g.has(key(t)));
+  };
+  const done = <T,>(items: T[] | undefined, make: (items: T[]) => Rule) => (items === undefined ? undefined : items.length ? make(items) : null);
+  if (old.type === 'cats' && pick.type === 'cats' && old.dim === pick.dim)
+    return done(rest(old.values, pick.values, String), (values) => ({ ...old, values }));
+  if (old.type === 'cells' && pick.type === 'cells' && old.rows === pick.rows && old.cols === pick.cols)
+    return done(rest(old.cells, pick.cells, (c) => c.join('|')), (cells) => ({ ...old, cells }));
+  if (old.type === 'ids' && pick.type === 'ids') return done(rest(old.ids, pick.ids, String), (ids) => ({ ...old, ids }));
+  if (old.type === 'range' && pick.type === 'range' && old.descriptor === pick.descriptor) {
+    // A click inside a picked range takes that whole range out.
+    const inside = (r: [number, number]) => pick.ranges.every(([lo, hi]) => lo >= r[0] && hi <= r[1]);
+    const hit = old.ranges.filter(inside);
+    if (!hit.length) return undefined;
+    return done(old.ranges.filter((r) => !hit.includes(r)), (ranges) => ({ ...old, ranges }));
+  }
+  if (old.type === 'box' && pick.type === 'box') {
+    const inside = (b: [number, number, number, number]) => pick.boxes.every(([w, s, e, n]) => w >= b[0] && s >= b[1] && e <= b[2] && n <= b[3]);
+    const hit = old.boxes.filter(inside);
+    if (!hit.length) return undefined;
+    return done(old.boxes.filter((b) => !hit.includes(b)), (boxes) => ({ ...old, boxes }));
+  }
+  return undefined;
+}

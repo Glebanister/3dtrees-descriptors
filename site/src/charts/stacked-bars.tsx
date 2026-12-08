@@ -43,7 +43,6 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
             const total = totals[i];
             const scale = normalize ? (total ? barArea / total : 0) : barArea / max;
             const label = labelOf(rows, r);
-            let x = labelWidth;
             const rowPick = (e: React.MouseEvent) =>
               onChoose(choice({ type: 'cats', dim: rows.key, values: [r] }, items.map((d) => d.id), label, e));
             const rowTip = (e: React.MouseEvent, title: string, ds: Dataset[]) =>
@@ -60,30 +59,25 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
                   </>
                 ),
               });
-            const rowMarks = marks.filter(
-              (mk) =>
-                (mk.rule.type === 'cats' && mk.rule.dim === rows.key && mk.rule.values.includes(r)) ||
-                (mk.rule.type === 'cells' && mk.rule.rows === rows.key && mk.rule.cells.some(([a]) => a === r)),
-            );
+            // Segments first, so a picked one can get its ring.
+            let at = labelWidth;
+            const segs = colorKeys.map((ck, ci) => {
+              const seg = color ? items.filter((d) => color.of(d).includes(ck)) : items;
+              const w = sum(seg) * scale;
+              const sx = at;
+              at += w;
+              return { ck, ci, seg, sx, w };
+            });
+            const rings = marks.flatMap((mk) => {
+              if (mk.rule.type === 'cats' && mk.rule.dim === rows.key && mk.rule.values.includes(r)) return [{ color: mk.color, x: labelWidth, w: total * scale }];
+              if (mk.rule.type === 'cells' && mk.rule.rows === rows.key && color && mk.rule.cols === color.key)
+                return segs.filter((g) => g.w > 0 && (mk.rule as { cells: [string, string][] }).cells.some(([a, c]) => a === r && c === g.ck)).map((g) => ({ color: mk.color, x: g.sx, w: g.w }));
+              return [];
+            });
             return (
               <g key={r} transform={`translate(0, ${i * rowH})`}>
-                {rowMarks.map((mk, mi) => (
-                  <rect
-                    key={mi}
-                    x={labelWidth - 4 - mi * 4}
-                    y={2}
-                    width={3}
-                    height={rowH - 4}
-                    fill={mk.pending ? 'none' : mk.color}
-                    stroke={mk.pending ? 'var(--foreground)' : 'none'}
-                    strokeDasharray={mk.pending ? '2 2' : undefined}
-                    pointerEvents="none"
-                  >
-                    <title>{mk.pending ? 'Being picked' : 'Picked here'}</title>
-                  </rect>
-                ))}
                 <text
-                  x={labelWidth - 10 - rowMarks.length * 4}
+                  x={labelWidth - 8}
                   y={12}
                   dy="0.35em"
                   textAnchor="end"
@@ -93,11 +87,7 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
                   {label.length > 52 ? `${label.slice(0, 51)}…` : label}
                   <title>{label}</title>
                 </text>
-                {colorKeys.map((ck, ci) => {
-                  const seg = color ? items.filter((d) => color.of(d).includes(ck)) : items;
-                  const w = sum(seg) * scale;
-                  const sx = x;
-                  x += w;
+                {segs.map(({ ck, ci, seg, sx, w }) => {
                   if (w <= 0) return null;
                   return (
                     <rect
@@ -125,6 +115,9 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
                     />
                   );
                 })}
+                {rings.map((g, gi) => (
+                  <rect key={`ring${gi}`} x={g.x - 2 - gi * 3} y={1 - gi * 3} width={Math.max(4, g.w + 3 + gi * 6)} height={22 + gi * 6} rx={3} fill="none" stroke={g.color} strokeWidth={2} pointerEvents="none" />
+                ))}
                 {sets.map((s, si) => {
                   const n = sum(items.filter((d) => s.members.has(d.id)));
                   return n ? (

@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { compressToEncodedURIComponent as pack, decompressFromEncodedURIComponent as unpack } from 'lz-string';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useSnapshot, useSnapshotList } from '@/lib/data';
 import { setupDims } from '@/lib/dims';
@@ -8,7 +9,7 @@ import {
   evaluate,
   newSelection,
   SELECTION_IDS,
-  widen,
+  toggle,
   type Evaluated,
   type Rule,
   type Selection,
@@ -45,16 +46,11 @@ export interface Inspect {
   y: number;
   title: string;
   ids: number[];
-  /** A chart pick: the dropdown can turn it into a selection step. */
-  pick?: { rule: Rule; view: string; viewTitle: string };
   /** The Dataset whose card is showing. */
   card?: number | null;
   /** The selection being listed. */
   selection?: SelectionId;
 }
-
-/** Where a pick goes: the active selection, a given one, or a new one. */
-export type PickTarget = SelectionId | 'active' | 'new';
 
 const STORAGE_KEY = 'explore-state-v2';
 
@@ -71,7 +67,10 @@ interface ExploreContext {
   loading: boolean;
   error: Error | null;
 
-  pick: (view: string, source: string, rule: Rule, mode: 'replace' | 'widen', target?: PickTarget) => void;
+  /** A click in a chart: picks it for the active selection, or takes it out if it was picked. */
+  pick: (view: string, source: string, rule: Rule, widen: boolean) => void;
+  /** This browser's last session, when the page opened without one in its address. */
+  lastSession: ViewState | null;
   addSelection: () => void;
   setActive: (id: SelectionId) => void;
   updateSelection: (id: SelectionId, fn: (s: Selection) => Selection) => void;
@@ -107,6 +106,30 @@ function fresh(snapshot: string, path: string): ViewState {
   return { snapshot, path, selections: [], active: null, specs: {}, mine: [] };
 }
 
+/** What the address carries: everything but the page, which is the path. */
+type Carried = Omit<ViewState, 'path'>;
+
+function isBlank(s: Carried, current: string | null | undefined): boolean {
+  return s.snapshot === current && !s.selections.length && !Object.keys(s.specs).length && !s.mine.length;
+}
+
+/** The state as the `s` parameter of the address, or '' when there is nothing to carry. */
+export function encodeState(s: ViewState, current: string | null | undefined): string {
+  const { path: _path, ...carried } = s;
+  return isBlank(carried, current) ? '' : pack(JSON.stringify(carried));
+}
+
+function decodeState(search: string): Carried | null {
+  const raw = new URLSearchParams(search).get('s');
+  if (!raw) return null;
+  try {
+    const s = JSON.parse(unpack(raw) ?? '') as Carried;
+    return s && typeof s.snapshot === 'string' ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ExploreProvider({ children }: { children: ReactNode }) {
   const list = useSnapshotList();
   const location = useLocation();
@@ -114,27 +137,56 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ViewState | null>(null);
   const [inspect, setInspect] = useState<Inspect | null>(null);
 
-  // Start from this browser's last session, or the newest snapshot.
+  const [lastSession, setLastSession] = useState<ViewState | null>(null);
+
+  // The address is the state: start from its `s` parameter, or from nothing.
   useEffect(() => {
     if (state || !list.data) return;
+    const current = list.data.current;
     if (location.pathname.startsWith('/v/')) {
       // A shared link fills the state itself; start empty meanwhile.
-      if (list.data.current) setState(fresh(list.data.current, '/'));
+      if (current) setState(fresh(current, '/'));
       return;
     }
-    const stored = readStored();
     const known = new Set(list.data.snapshots.map((s) => s.id));
-    if (stored && known.has(stored.snapshot)) setState({ ...fresh(stored.snapshot, location.pathname), ...stored, path: location.pathname });
-    else if (list.data.current) setState(fresh(list.data.current, location.pathname));
-  }, [list.data, state, location.pathname]);
+    const carried = decodeState(location.search);
+    if (carried && known.has(carried.snapshot)) {
+      setState({ ...fresh(carried.snapshot, location.pathname), ...carried, path: location.pathname });
+      return;
+    }
+    if (current) setState(fresh(current, location.pathname));
+    const stored = readStored();
+    if (stored && known.has(stored.snapshot) && !isBlank(stored, current)) setLastSession(stored);
+  }, [list.data, state, location.pathname, location.search]);
+
+  // Keep the address in step, so whatever it shows can be shared as it is.
+  const jump = useRef<string | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    if (jump.current) {
+      // A restored state moves to its own page.
+      const enc = encodeState(state, list.data?.current);
+      navigate({ pathname: jump.current, search: enc ? `?s=${enc}` : '' }, { replace: true });
+      jump.current = null;
+      return;
+    }
+    if (location.pathname.startsWith('/v/')) return;
+    if (state.path !== location.pathname) {
+      setState({ ...state, path: location.pathname });
+      return;
+    }
+    const enc = encodeState(state, list.data?.current);
+    const params = new URLSearchParams(location.search);
+    if ((params.get('s') ?? '') === enc) return;
+    if (enc) params.set('s', enc);
+    else params.delete('s');
+    const search = params.toString();
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '', hash: location.hash }, { replace: true });
+  }, [state, location.pathname, location.search, location.hash, list.data, navigate]);
 
   useEffect(() => {
-    setState((s) => (s && !location.pathname.startsWith('/v/') && s.path !== location.pathname ? { ...s, path: location.pathname } : s));
-  }, [location.pathname]);
-
-  useEffect(() => {
-    if (state) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [state]);
+    if (state && !isBlank(state, list.data?.current)) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }, [state, list.data]);
 
   const snap = useSnapshot(state?.snapshot);
   const all = useMemo(() => {
@@ -160,11 +212,11 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     loading: list.isLoading || snap.isLoading || !state,
     error: (list.error as Error | null) ?? (snap.error as Error | null),
 
-    pick: (view, source, rule, mode, target = 'active') =>
+    lastSession,
+    pick: (view, source, rule, widenIt) =>
       update((s) => {
         let selections = s.selections;
-        let active: SelectionId | null =
-          target === 'new' ? null : target !== 'active' ? target : s.active && selections.some((x) => x.id === s.active) ? s.active : null;
+        let active = s.active && selections.some((x) => x.id === s.active) ? s.active : null;
         if (!active) {
           const free = SELECTION_IDS.find((id) => !selections.some((x) => x.id === id));
           if (!free) return s;
@@ -173,14 +225,11 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
         }
         selections = selections.map((sel) => {
           if (sel.id !== active) return sel;
-          const at = sel.steps.findIndex((st) => st.view === view);
-          if (at >= 0) {
-            const old = sel.steps[at];
-            const next = { ...old, rule: mode === 'widen' ? widen(old.rule, rule) : rule, source, paused: false };
-            return { ...sel, steps: sel.steps.map((st, i) => (i === at ? next : st)), paused: false };
-          }
-          const id = `s${Date.now().toString(36)}`;
-          return { ...sel, steps: [...sel.steps, { id, rule, view, source }], paused: false };
+          const old = sel.steps.find((st) => st.view === view);
+          const next = toggle(old?.rule, rule, widenIt);
+          if (!next) return { ...sel, steps: sel.steps.filter((st) => st !== old) };
+          if (old) return { ...sel, steps: sel.steps.map((st) => (st === old ? { ...st, rule: next, source, paused: false } : st)), paused: false };
+          return { ...sel, steps: [...sel.steps, { id: `s${Date.now().toString(36)}`, rule: next, view, source }], paused: false };
         });
         return { ...s, selections, active };
       }),
@@ -231,8 +280,9 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     openCard: (id, at) =>
       setInspect({ x: at?.x ?? window.innerWidth / 2 - 200, y: at?.y ?? 80, title: `Dataset #${id}`, ids: [id], card: id }),
     restore: (s) => {
-      setState({ ...fresh(s.snapshot, s.path), ...s });
-      navigate(s.path || '/', { replace: true });
+      setLastSession(null);
+      jump.current = s.path || '/';
+      setState({ ...fresh(s.snapshot, s.path), ...s, path: jump.current });
     },
     setSnapshot: (id) => update((s) => ({ ...s, snapshot: id })),
   };

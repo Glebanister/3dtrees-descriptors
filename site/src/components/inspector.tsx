@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, ExternalLink, Plus, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ExternalLink, X } from 'lucide-react';
 import { fmtCount, plural } from '@/lib/format';
 import { catalogUrl, datasetUrl } from '@/lib/links';
 import { PLATFORM_COLOR } from '@/lib/meaning';
-import { SELECTION_IDS, type Evaluated } from '@/lib/selection';
 import { useExplore } from '@/state/explore';
 import { CardBody } from './dataset-card';
 
@@ -11,10 +10,10 @@ const PAGE = 60;
 
 /**
  * The one dropdown for Datasets: what a chart pick holds, a selection's members, or a
- * single Dataset's card. A chart pick can be turned into a selection step from here.
+ * single Dataset's card.
  */
 export function Inspector() {
-  const { inspect, setInspect, evaluated, state, pick, byId } = useExplore();
+  const { inspect, setInspect, evaluated, byId } = useExplore();
   const [shown, setShown] = useState(PAGE);
   const [filter, setFilter] = useState('');
   useEffect(() => {
@@ -87,7 +86,6 @@ export function Inspector() {
             </div>
           ) : (
             <>
-              {inspect.pick && <PickActions evaluated={evaluated} active={state?.active ?? null} onDone={close} pick={(target, mode) => pick(inspect.pick!.view, inspect.pick!.viewTitle, inspect.pick!.rule, mode, target)} view={inspect.pick.view} />}
               <div className="space-y-2 border-b px-3 py-2">
                 {catalog && (
                   <a
@@ -140,54 +138,5 @@ export function Inspector() {
         </div>
       </div>
     </>
-  );
-}
-
-function PickActions({
-  evaluated,
-  active,
-  view,
-  pick,
-  onDone,
-}: {
-  evaluated: Evaluated[];
-  active: string | null;
-  view: string;
-  pick: (target: 'A' | 'B' | 'C' | 'new', mode: 'replace' | 'widen') => void;
-  onDone: () => void;
-}) {
-  const act = evaluated.find((e) => e.selection.id === active);
-  const others = evaluated.filter((e) => e !== act);
-  const free = SELECTION_IDS.find((id) => !evaluated.some((e) => e.selection.id === id));
-  const hasStep = (e: Evaluated) => e.selection.steps.some((s) => s.view === view);
-  const go = (fn: () => void) => () => {
-    fn();
-    onDone();
-  };
-  const Item = ({ onClick, children, color }: { onClick: () => void; children: ReactNode; color?: string }) => (
-    <button onClick={onClick} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted">
-      {color ? <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} /> : <Plus className="size-3.5" />}
-      {children}
-    </button>
-  );
-  return (
-    <div className="border-b p-1.5">
-      {act && (
-        <Item color={act.color} onClick={go(() => pick(act.selection.id, 'replace'))}>
-          {hasStep(act) ? `Replace ${act.selection.id}’s pick in this chart` : `Narrow selection ${act.selection.id} to these`}
-        </Item>
-      )}
-      {act && hasStep(act) && (
-        <Item color={act.color} onClick={go(() => pick(act.selection.id, 'widen'))}>
-          Add to {act.selection.id}’s pick here <span className="ml-auto text-[10px] text-muted-foreground">shift-click</span>
-        </Item>
-      )}
-      {others.map((e) => (
-        <Item key={e.selection.id} color={e.color} onClick={go(() => pick(e.selection.id, 'replace'))}>
-          Narrow selection {e.selection.id} to these
-        </Item>
-      ))}
-      {free && <Item onClick={go(() => pick('new', 'replace'))}>Start selection {free} with these</Item>}
-    </div>
   );
 }

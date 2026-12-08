@@ -10,7 +10,7 @@ import { AddView, KIND_ICON } from './mine';
 import { useExplore } from '@/state/explore';
 
 export function HomePage() {
-  const { all, descriptors, state, openCard } = useExplore();
+  const { all, descriptors, state, openCard, lastSession, restore } = useExplore();
   const navigate = useNavigate();
   const list = useSnapshotList();
   const info = list.data?.snapshots.find((s) => s.id === state?.snapshot);
@@ -76,6 +76,24 @@ export function HomePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-10">
+      {lastSession && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 px-4 py-2 text-sm">
+          <span>
+            Your last session here had{' '}
+            {[
+              lastSession.selections.length && `${lastSession.selections.length} selection${lastSession.selections.length > 1 ? 's' : ''}`,
+              lastSession.mine.length && `${lastSession.mine.length} dashboard View${lastSession.mine.length > 1 ? 's' : ''}`,
+              Object.keys(lastSession.specs).length && 'changed examples',
+            ]
+              .filter(Boolean)
+              .join(', ') || 'other data'}
+            .
+          </span>
+          <button onClick={() => restore(lastSession)} className="rounded-md border bg-background px-2 py-1 text-xs font-medium hover:bg-muted">
+            Continue where you left off
+          </button>
+        </div>
+      )}
       <section className="space-y-2">
         <h1 className="text-2xl font-semibold">What does the 3Dtrees Catalog hold, and what is it missing?</h1>
         <p className="text-muted-foreground">
@@ -131,7 +149,7 @@ export function HomePage() {
               B and C on the right to compare groups: every chart shows all three in their colours.
             </li>
             <li>
-              Change any setting, add Views to <Link to="/mine" className="link">My dashboard</Link> or build new ones there, and
+              Change any setting, add Views to <Link to="/dashboard" className="link">the dashboard</Link> or build new ones there, and
               continue in a marimo notebook when the site runs out.
             </li>
             <li>

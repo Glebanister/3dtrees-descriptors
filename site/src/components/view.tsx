@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, CircleHelp, Copy, Maximize2, NotebookPen, Pin, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Copy, Maximize2, NotebookPen, Pin, RotateCcw, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -57,7 +57,7 @@ export function useViewInfo(viewKey: string) {
     example,
     spec,
     pristine,
-    edited: viewKey.startsWith('p:') && !!state?.specs[viewKey],
+    edited: viewKey.startsWith('p:') && !!state?.specs[viewKey] && !!example && !sameSpec(state.specs[viewKey], example.spec),
     title: pristine ? example!.title : autoTitle(spec, descriptors, dimLabel),
     howToRead: pristine ? example!.howToRead : autoHowToRead(spec, descriptors, dimLabel),
     help: pristine ? example!.example : KIND_EXAMPLE[spec.kind],
@@ -66,23 +66,19 @@ export function useViewInfo(viewKey: string) {
 
 /** One View: a chart spec drawn over the whole Catalog with the selections on top. */
 export function View({ viewKey, full, startOpen }: ViewProps) {
-  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, inspect, setInspect } = useExplore();
+  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick } = useExplore();
   const info = useViewInfo(viewKey);
   const { spec, title, mine, example } = info;
   const [open, setOpen] = useState(!!full || !!startOpen);
   const [pinned, setPinned] = useState(false);
   const [marimo, setMarimo] = useState(false);
 
-  const onChoose = (c: Choice) => {
-    if (c.widen) pick(viewKey, title, c.rule, 'widen');
-    else setInspect({ x: c.x + 8, y: c.y + 8, title: `${c.label} · ${title}`, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
-  };
-  // Where this chart's picks are: each selection's steps made here, and the one being decided.
-  const marks: Mark[] = [
-    ...shown.flatMap((e) => e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color }))),
-    ...(inspect?.pick?.view === viewKey ? [{ rule: inspect.pick.rule, color: 'var(--foreground)', pending: true }] : []),
-  ];
-  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks);
+  const onChoose = (c: Choice) => pick(viewKey, title, c.rule, c.widen);
+  // Where this chart's picks are: each shown selection's step made here.
+  const marks: Mark[] = shown.flatMap((e) =>
+    e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color })),
+  );
+  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s));
 
   return (
     <section className="rounded-xl border bg-card p-5">
@@ -123,7 +119,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
           )}
           {!mine && (
             <IconButton
-              label={pinned ? 'Added to My dashboard' : 'Add to My dashboard'}
+              label={pinned ? 'Added to the dashboard' : 'Add to the dashboard'}
               active={pinned}
               onClick={() => {
                 pin(spec, example?.id);
@@ -133,11 +129,12 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
               {pinned ? <Check className="size-4" /> : <Pin className="size-4" />}
             </IconButton>
           )}
+          <ShareButton viewKey={viewKey} />
           <IconButton label="Continue in marimo with a coding agent" onClick={() => setMarimo(true)}>
             <NotebookPen className="size-4" />
           </IconButton>
           {mine && (
-            <IconButton label="Remove from My dashboard" onClick={() => unpin(mine.key)}>
+            <IconButton label="Remove from the dashboard" onClick={() => unpin(mine.key)}>
               <X className="size-4" />
             </IconButton>
           )}
@@ -145,7 +142,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
       </div>
       {pinned && (
         <p className="-mt-1 mb-3 text-xs text-muted-foreground">
-          Added. <Link to="/mine" className="link">Open My dashboard</Link> to change it there without touching the example.
+          Added. <Link to="/dashboard" className="link">Open the dashboard</Link> to change it there without touching the example.
         </p>
       )}
       {open && (
@@ -162,6 +159,25 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
       <CoverageLine coverage={body.coverage} perSet={body.perSet} />
       <MarimoDialog open={marimo} onOpenChange={setMarimo} title={title} spec={spec} viewKey={viewKey} />
     </section>
+  );
+}
+
+/** Copies a link to this View alone, in full view, with the selections. */
+function ShareButton({ viewKey }: { viewKey: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <IconButton
+      label={done ? 'Link copied' : 'Copy a link to this View'}
+      active={done}
+      onClick={() => {
+        const url = `${window.location.origin}/view/${encodeURIComponent(viewKey)}${window.location.search}`;
+        navigator.clipboard.writeText(url).catch(() => undefined);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+    >
+      {done ? <Check className="size-4" /> : <Share2 className="size-4" />}
+    </IconButton>
   );
 }
 
@@ -343,8 +359,11 @@ function useViewBody(
   onChoose: (c: Choice) => void,
   full: boolean,
   marks: Mark[],
+  onSpec: (s: ChartSpec) => void,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
-  const [outlierScope, setOutlierScope] = useState<'sets' | 'all'>('sets');
+  // Kept in the spec, so the address carries it like any other setting.
+  const outlierScope = spec.kind === 'outliers' ? (spec.scope ?? 'sets') : 'sets';
+  const setOutlierScope = (scope: 'sets' | 'all') => spec.kind === 'outliers' && onSpec({ ...spec, scope });
   const shownIn = (ids: Set<number>) =>
     sets.length ? (
       <p className="flex flex-wrap gap-x-3">

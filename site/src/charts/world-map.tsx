@@ -226,7 +226,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
                                 In selection {x.selection.id}
                               </div>
                             ))}
-                          <div className="text-muted-foreground">Click for the card; cmd-click adds it to the selection.</div>
+                          <div className="text-muted-foreground">Click for the card; cmd-click picks it, or takes it out.</div>
                         </>
                       ),
                     })
@@ -245,17 +245,31 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
                     for (let i = 0; i <= 16; i++) ring.push([w, so + ((n - so) * i) / 16]);
                     const pts = ring.map((p) => projection(p)).filter((p): p is [number, number] => !!p);
                     return (
-                      <polygon
-                        key={`${mi}-${bi}`}
-                        points={pts.map((p) => p.join(',')).join(' ')}
-                        fill={mk.pending ? 'var(--foreground)' : mk.color}
-                        fillOpacity={0.06}
-                        stroke={mk.pending ? 'var(--foreground)' : mk.color}
-                        strokeWidth={2}
-                        strokeDasharray={mk.pending ? '5 4' : undefined}
-                        vectorEffect="non-scaling-stroke"
-                        pointerEvents="none"
-                      />
+                      <g key={`${mi}-${bi}`}>
+                        <polygon
+                          points={pts.map((p) => p.join(',')).join(' ')}
+                          fill={mk.color}
+                          fillOpacity={0.06}
+                          stroke={mk.color}
+                          strokeWidth={2}
+                          vectorEffect="non-scaling-stroke"
+                          pointerEvents="none"
+                        />
+                        {/* A wide invisible edge: clicking it takes the area out of the pick. */}
+                        <polygon
+                          points={pts.map((p) => p.join(',')).join(' ')}
+                          fill="none"
+                          stroke="transparent"
+                          strokeWidth={12}
+                          vectorEffect="non-scaling-stroke"
+                          pointerEvents="stroke"
+                          className="cursor-pointer"
+                          onMouseDown={(ev) => ev.stopPropagation()}
+                          onClick={(ev) => onChoose({ ...choice({ type: 'box', boxes: [[w, so, e, n]] }, [], 'Map area', ev), widen: false })}
+                        >
+                          <title>Click the edge to take this area out</title>
+                        </polygon>
+                      </g>
                     );
                   })
                 : [],

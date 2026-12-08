@@ -11,7 +11,7 @@ export type ChartSpec =
   | { kind: 'bars'; rows: DimKey; color: DimKey | null; measure: Measure; normalize: boolean; top: number }
   | { kind: 'histogram'; descriptor: string; color: DimKey | null; facet: DimKey | null; log: boolean; bins: number }
   | { kind: 'map'; color: DimKey }
-  | { kind: 'outliers'; descriptor: string | null; baseline: DimKey | null; threshold: number; limit: number };
+  | { kind: 'outliers'; descriptor: string | null; baseline: DimKey | null; threshold: number; limit: number; scope?: 'sets' | 'all' };
 
 export type ChartKind = ChartSpec['kind'];
 
@@ -174,7 +174,7 @@ export const PRESETS: Preset[] = [
     id: 'outliers',
     short: 'All outlier values',
     title: 'Which Datasets have outlier values?',
-    howToRead: 'Values far from the typical range of the same platform. Click a row for the card.',
+    howToRead: 'Values far from the typical range of the same platform. Click a row to pick its Dataset, its name for the card.',
     example:
       'A Dataset with a height range of thousands of metres is not a giant forest: it has points far from the rest, often a wrong height datum or a stray echo. “Typical” is the middle range of the baseline group.',
     try: ['Pick one descriptor and look at its outliers alone.'],
@@ -238,8 +238,10 @@ export function defaultSpec(kind: ChartKind): ChartSpec {
   }
 }
 
+/** Same settings; which rows an outlier table lists (`scope`) is a view choice, not a setting. */
 export function sameSpec(a: ChartSpec, b: ChartSpec): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  const plain = (s: ChartSpec) => JSON.stringify(s.kind === 'outliers' ? { ...s, scope: undefined } : s);
+  return plain(a) === plain(b);
 }
 
 interface Named {

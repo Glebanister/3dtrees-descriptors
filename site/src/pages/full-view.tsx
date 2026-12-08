@@ -10,11 +10,11 @@ export function FullViewPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-3">
       <div className="text-xs text-muted-foreground">
-        <Link to={info.mine ? '/mine' : '/'} className="hover:text-foreground">
-          {info.mine ? 'My dashboard' : 'Examples'}
+        <Link to={info.mine ? '/dashboard' : '/'} className="hover:text-foreground">
+          {info.mine ? 'Dashboard' : 'Examples'}
         </Link>{' '}
         / {info.mine ? 'Your View' : `Example: ${info.example?.short}`}
-        {!info.mine && <span> · change anything, then add it to My dashboard</span>}
+        {!info.mine && <span> · change anything, then add it to the dashboard</span>}
       </div>
       <View full viewKey={key} />
     </div>

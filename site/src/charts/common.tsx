@@ -39,12 +39,12 @@ export function localPoint(e: { clientX: number; clientY: number }, el: Element 
   return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
 }
 
-/** Shift (or cmd) adds straight to the step made in this View, without the menu. */
+/** Shift (or cmd) adds to the pick made in this View instead of replacing it. */
 export function isWiden(e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
   return e.shiftKey || e.metaKey || e.ctrlKey;
 }
 
-export const PICK_HINT = 'Click to select or list these Datasets; shift-click adds them to this pick.';
+export const PICK_HINT = 'Click to pick for the active selection, click again to take it out; shift-click adds to the pick.';
 
 /** Something clicked in a chart: what it means as a rule, and which Datasets it holds now. */
 export interface Choice {
@@ -60,12 +60,10 @@ export function choice(rule: Rule, ids: number[], label: string, e: { clientX: n
   return { rule, ids, label, x: e.clientX, y: e.clientY, widen: isWiden(e) };
 }
 
-/** A pick drawn on its chart: a step of a selection made here, or the pick being decided. */
+/** A pick drawn on its chart, as a ring in its selection's colour. */
 export interface Mark {
   rule: Rule;
   color: string;
-  /** Not a step yet: the dropdown for it is open. */
-  pending?: boolean;
 }
 
 /** What every chart gets besides its own settings. */

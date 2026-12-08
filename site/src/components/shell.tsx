@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Check, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, LayoutDashboard, Link2, List, Moon, Plus, Sun, Trees, X } from 'lucide-react';
+import { Check, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, LayoutDashboard, List, Moon, Plus, Share2, Sun, Trees, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { saveView, useSnapshotList } from '@/lib/data';
+import { useSnapshotList } from '@/lib/data';
 import { fmtCount } from '@/lib/format';
 import { PLATFORM_COLOR, PLATFORMS } from '@/lib/meaning';
-import { KIND_LABEL, KINDS, PRESETS } from '@/lib/spec';
+import { KIND_LABEL, KINDS, PRESETS, sameSpec } from '@/lib/spec';
 import { KIND_ICON } from '@/pages/mine';
 import {
   describe,
@@ -43,7 +43,7 @@ export function Shell() {
             {!loading && !error && (
               <>
                 <SnapshotChip />
-                <CopyLink />
+                <ShareLink />
               </>
             )}
             <ThemeToggle />
@@ -92,8 +92,8 @@ function TopicsRail() {
         <NavLink to="/" end className={railLink}>
           <House className="size-4" /> Home
         </NavLink>
-        <NavLink to="/mine" className={railLink}>
-          <LayoutDashboard className="size-4" /> My dashboard
+        <NavLink to="/dashboard" className={railLink}>
+          <LayoutDashboard className="size-4" /> Dashboard
           {!!state?.mine.length && <span className="ml-auto text-xs tabular-nums">{state.mine.length}</span>}
         </NavLink>
       </div>
@@ -111,7 +111,7 @@ function TopicsRail() {
                 {PRESETS.filter((p) => p.spec.kind === k).map((p) => (
                   <NavLink key={p.id} to={`/view/${encodeURIComponent(`p:${p.id}`)}`} className={railLink}>
                     <span className="truncate pl-5">{p.short}</span>
-                    {state?.specs[`p:${p.id}`] && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500" title="You changed this example" />}
+                    {state?.specs[`p:${p.id}`] && !sameSpec(state.specs[`p:${p.id}`], p.spec) && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500" title="You changed this example" />}
                   </NavLink>
                 ))}
               </div>
@@ -136,8 +136,9 @@ function SelectionsRail() {
       </div>
       {!evaluated.length && (
         <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-          Click a bar, cell or range on any chart to start selection A. Each further click in another chart narrows it (AND);
-          shift-click in the same chart widens that step (OR). Every chart shows each selection in its colour.
+          Click a bar, cell, row or range on any chart to pick it for selection A; click it again to take it out. A pick in
+          another chart narrows the selection (AND); shift-click adds to the pick in the same chart (OR). Picks get a ring in
+          the selection's colour.
         </p>
       )}
       {evaluated.map((e) => (
@@ -177,7 +178,7 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
           <div className="text-sm font-medium tabular-nums">
             {fmtCount(ev.members.size)} <span className="font-normal text-muted-foreground">Datasets</span>
           </div>
-          <div className="text-[11px] text-muted-foreground">{active ? 'Active: new picks go here' : 'Click to make active'}</div>
+          <div className="text-[11px] text-muted-foreground">{active ? 'Active: chart clicks pick for it' : 'Click to make active'}</div>
         </div>
         <RailIcon
           label="List its Datasets"
@@ -342,32 +343,23 @@ function SnapshotChip() {
   );
 }
 
-function CopyLink() {
-  const { state } = useExplore();
-  const [copied, setCopied] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const copy = async () => {
-    if (!state) return;
-    try {
-      const id = await saveView(state);
-      const url = `${location.origin}/v/${id}`;
-      await navigator.clipboard.writeText(url).catch(() => undefined);
-      setCopied(url);
-      setErr(null);
-      setTimeout(() => setCopied(null), 4000);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  };
+/** The address already holds everything on screen; this copies it. */
+function ShareLink() {
+  const [copied, setCopied] = useState(false);
   return (
-    <span className="inline-flex items-center gap-2">
-      {copied && <span className="font-mono text-xs text-muted-foreground">{copied.replace(/^https?:\/\//, '')}</span>}
-      {err && <span className="text-xs text-destructive">{err}</span>}
-      <Button size="sm" variant="outline" onClick={copy}>
-        {copied ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}
-        {copied ? 'Copied' : 'Copy link'}
-      </Button>
-    </span>
+    <Button
+      size="sm"
+      variant="outline"
+      title="Copy a link to this page as you see it: selections, settings and dashboard"
+      onClick={() => {
+        navigator.clipboard.writeText(window.location.href).catch(() => undefined);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }}
+    >
+      {copied ? <Check className="size-3.5" /> : <Share2 className="size-3.5" />}
+      {copied ? 'Link copied' : 'Share'}
+    </Button>
   );
 }
 

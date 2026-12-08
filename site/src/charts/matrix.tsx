@@ -2,7 +2,7 @@ import { categories, labelOf, type Dim } from '@/lib/dims';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { choice, type ChartProps } from './common';
+import { choice, PICK_HINT, type ChartProps } from './common';
 
 interface Props extends ChartProps {
   rows: Dim;
@@ -11,7 +11,7 @@ interface Props extends ChartProps {
   unit: string;
 }
 
-/** A cross-table with shaded cells; each selection's count shows in its colour. A click picks the cell. */
+/** A cross-table with shaded cells; each selection's count shows in its colour. A click picks the cell, a second click unpicks it. */
 export function Matrix({ datasets, sets, onChoose, marks = [], rows, cols, measure, unit }: Props) {
   const rowKeys = categories(rows, datasets);
   const colKeys = categories(cols, datasets);
@@ -61,7 +61,7 @@ export function Matrix({ datasets, sets, onChoose, marks = [], rows, cols, measu
                         ),
                       )
                     }
-                    title={`${labelOf(rows, r)} · ${labelOf(cols, c)}: ${fmt(v)} ${unit} (${pct(v, total)} of all). Click to select or list; shift-click adds.`}
+                    title={`${labelOf(rows, r)} · ${labelOf(cols, c)}: ${fmt(v)} ${unit} (${pct(v, total)} of all). ${PICK_HINT}`}
                     className={cn(
                       'flex h-12 w-full flex-col items-center justify-center rounded-md tabular-nums transition',
                       items.length ? 'cursor-pointer hover:ring-2 hover:ring-ring' : 'text-muted-foreground/50',
@@ -69,7 +69,7 @@ export function Matrix({ datasets, sets, onChoose, marks = [], rows, cols, measu
                     style={{
                       background: `color-mix(in oklab, var(--base-mark) ${Math.round(6 + shade * (sets.length ? 40 : 72))}%, transparent)`,
                       color: !sets.length && shade > 0.55 ? 'var(--background)' : undefined,
-                      outline: ring ? `2.5px ${ring.pending ? 'dashed' : 'solid'} ${ring.pending ? 'var(--foreground)' : ring.color}` : undefined,
+                      outline: ring ? `2px solid ${ring.color}` : undefined,
                       outlineOffset: 1,
                     }}
                   >

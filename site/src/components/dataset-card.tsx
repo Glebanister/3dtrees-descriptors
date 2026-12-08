@@ -25,6 +25,7 @@ export function CardBody({ id, onOpen }: { id: number; onOpen: (id: number) => v
   const warnings = datasetWarnings(d);
   const memberOf = evaluated.filter((e) => e.members.has(d.id));
   const active = evaluated.find((e) => e.selection.id === state?.active);
+  const handPicked = !!active?.selection.steps.some((st) => st.view === "card" && st.rule.type === "ids" && st.rule.ids.includes(d.id));
 
   return (
     <div className="space-y-4">
@@ -56,11 +57,11 @@ export function CardBody({ id, onOpen }: { id: number; onOpen: (id: number) => v
         <Button
           size="sm"
           variant="outline"
-          title="Adds a hand-picked step to the active selection (or starts one)"
-          onClick={() => pick('card', 'Hand-picked', { type: 'ids', ids: [d.id] }, 'widen')}
+          title="Hand-picks this Dataset for the active selection (or starts one); click again to take it out"
+          onClick={() => pick('card', 'Hand-picked', { type: 'ids', ids: [d.id] }, true)}
           style={active ? { borderColor: active.color, color: active.color } : undefined}
         >
-          Pick for selection {active?.selection.id ?? 'new'}
+          {handPicked ? `Unpick from ${active?.selection.id}` : `Pick for selection ${active?.selection.id ?? 'A'}`}
         </Button>
       </div>
       {memberOf.length > 0 && (

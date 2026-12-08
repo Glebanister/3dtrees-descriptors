@@ -14,7 +14,7 @@ export const KIND_ICON: Record<ChartKind, LucideIcon> = {
   outliers: TriangleAlert,
 };
 
-/** Your own dashboard: Views you added or built. It lives in this browser and in the links you copy. */
+/** A dashboard: Views you added or built. It lives in the page's address, so the address shares it. */
 export function MinePage() {
   const { state } = useExplore();
   const [fresh, setFresh] = useState<string | null>(null);
@@ -22,10 +22,10 @@ export function MinePage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <header className="space-y-1">
-        <h1 className="text-xl font-semibold">My dashboard</h1>
+        <h1 className="text-xl font-semibold">Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Build your own Views, or add examples and change them. Titles follow the settings. Kept in this browser;{' '}
-          <strong>Copy link</strong> shares the dashboard and selections.
+          Build your own Views, or add examples and change them. Titles follow the settings. The page's address holds the
+          dashboard and the selections: <strong>Share</strong> it and others see exactly this.
         </p>
       </header>
       <AddView onAdded={setFresh} />

@@ -159,7 +159,7 @@ def coverage_raster(ours: np.ndarray, out: Path, workers: int = 20) -> dict:
     v = v.divide(v.multiply(v).arrayReduce(ee.Reducer.sum(), [0]).sqrt().arrayGet([0]))
     sims = v.toArray(1).arrayTranspose().matrixMultiply(ee.Image(ee.Array(ours.T.tolist())))
     dist = (ee.Image(1).subtract(sims.arrayProject([1]).arrayReduce(ee.Reducer.max(), [0]).arrayGet([0]))
-            .updateMask(frac.gte(MIN_FOREST)).rename("distance"))
+            .updateMask(frac.gte(MIN_FOREST)).unmask(-1).rename("distance"))  # -1: no forest
     w, h = int(360 / RASTER_DEG), int(144 / RASTER_DEG)  # 60 S to 84 N
     grid = np.full((h, w), np.nan, dtype=np.float32)
     parts = out / "raster.parts.jsonl"
@@ -178,9 +178,7 @@ def coverage_raster(ours: np.ndarray, out: Path, workers: int = 20) -> dict:
                                              "shearY": 0, "scaleY": -RASTER_DEG, "translateY": 84 - y0 * RASTER_DEG},
                          "crsCode": "EPSG:4326"}})
             vals = np.asarray(arr["distance"], dtype=np.float64)
-            if np.ma.isMaskedArray(arr["distance"]):
-                vals = np.where(np.ma.getmaskarray(arr["distance"]), np.nan, vals)
-            rows = [[None if not np.isfinite(x) else round(float(x), 5) for x in r] for r in vals]
+            rows = [[None if not np.isfinite(x) or x < 0 else round(float(x), 5) for x in r] for r in vals]
             append_part(parts, k, rows, lock)
             done[k] = rows
             print(f"raster: {len(done)} of {len(tiles)} tiles", file=sys.stderr, flush=True)

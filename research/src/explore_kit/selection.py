@@ -44,8 +44,12 @@ def mask(df: pd.DataFrame, rule: dict) -> pd.Series:
     if t == "range":
         v = df[rule["descriptor"]]
         m = ~true
-        for lo, hi in rule["ranges"]:
-            m |= (v >= lo) & (v <= hi)
+        for r in rule["ranges"]:
+            lo, hi = r[0], r[1]
+            part = (v >= lo) & (v <= hi)
+            if len(r) > 2:  # a coloured part of a histogram column
+                part &= in_category(df, rule["dim"], r[2])
+            m |= part
         return m.fillna(False)
     if t == "box":
         m = ~true

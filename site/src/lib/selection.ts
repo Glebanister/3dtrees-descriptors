@@ -14,10 +14,16 @@ export type Rule =
   | { type: 'filter'; platforms: string[]; location: LocationFilter; methods: MethodFilter }
   | { type: 'cats'; dim: DimKey; values: string[] }
   | { type: 'cells'; rows: DimKey; cols: DimKey; cells: [string, string][] }
-  | { type: 'range'; descriptor: string; ranges: [number, number][] }
+  /**
+   * Value ranges of a descriptor. A range with a third item keeps only Datasets in that
+   * category of `dim`: a coloured part of a histogram column.
+   */
+  | { type: 'range'; descriptor: string; ranges: Range[]; dim?: DimKey }
   /** lon/lat boxes: [west, south, east, north]. */
   | { type: 'box'; boxes: [number, number, number, number][] }
   | { type: 'ids'; ids: number[] };
+
+export type Range = [number, number] | [number, number, string];
 
 export interface Step {
   id: string;
@@ -68,7 +74,7 @@ export function matches(rule: Rule, d: Dataset): boolean {
     }
     case 'range': {
       const v = d.values[rule.descriptor];
-      return v != null && rule.ranges.some(([lo, hi]) => v >= lo && v <= hi);
+      return v != null && rule.ranges.some(([lo, hi, cat]) => v >= lo && v <= hi && (cat === undefined || (!!rule.dim && inCategory(rule.dim, cat, d))));
     }
     case 'box': {
       if (d.lon == null || d.lat == null) return false;
@@ -145,7 +151,8 @@ export function describe(rule: Rule, descriptors: DescriptorDef[]): string {
     case 'range': {
       const desc = descriptors.find((x) => x.id === rule.descriptor);
       const label = desc?.label ?? rule.descriptor;
-      return `${label}: ${list(rule.ranges.map(([lo, hi]) => `${fmtValue(lo)}–${fmtValue(hi, desc?.unit)}`))}`;
+      const of = (cat?: string) => (cat !== undefined && rule.dim ? ` · ${shortLabel(rule.dim, cat)}` : '');
+      return `${label}: ${list(rule.ranges.map(([lo, hi, cat]) => `${lo === hi ? fmtValue(hi, desc?.unit) : `${fmtValue(lo)}–${fmtValue(hi, desc?.unit)}`}${of(cat)}`))}`;
     }
     case 'box':
       return rule.boxes.length === 1 ? `Map area ${boxText(rule.boxes[0])}` : `${rule.boxes.length} map areas`;
@@ -183,7 +190,9 @@ export function widen(old: Rule, pick: Rule): Rule {
         ? { ...pick, cells: uniqueCells([...old.cells, ...pick.cells]) }
         : pick;
     case 'range':
-      return old.type === 'range' && old.descriptor === pick.descriptor ? { ...pick, ranges: [...old.ranges, ...pick.ranges] } : pick;
+      return old.type === 'range' && old.descriptor === pick.descriptor && sameDim(old, pick)
+        ? { ...pick, dim: pick.dim ?? old.dim, ranges: [...old.ranges, ...pick.ranges] }
+        : pick;
     case 'box':
       return old.type === 'box' ? { ...pick, boxes: [...old.boxes, ...pick.boxes] } : pick;
     case 'ids':
@@ -191,6 +200,12 @@ export function widen(old: Rule, pick: Rule): Rule {
     default:
       return pick;
   }
+}
+
+/** Coloured parts of two range picks must be of one colour dimension to be joined. */
+function sameDim(a: { ranges: Range[]; dim?: DimKey }, b: { ranges: Range[]; dim?: DimKey }): boolean {
+  const coloured = (r: { ranges: Range[] }) => r.ranges.some((x) => x[2] !== undefined);
+  return !coloured(a) || !coloured(b) || a.dim === b.dim;
 }
 
 function union<T>(a: T[], b: T[]): T[] {
@@ -237,9 +252,9 @@ function without(old: Rule, pick: Rule): Rule | null | undefined {
   if (old.type === 'cells' && pick.type === 'cells' && old.rows === pick.rows && old.cols === pick.cols)
     return done(rest(old.cells, pick.cells, (c) => c.join('|')), (cells) => ({ ...old, cells }));
   if (old.type === 'ids' && pick.type === 'ids') return done(rest(old.ids, pick.ids, String), (ids) => ({ ...old, ids }));
-  if (old.type === 'range' && pick.type === 'range' && old.descriptor === pick.descriptor) {
-    // A click inside a picked range takes that whole range out.
-    const inside = (r: [number, number]) => pick.ranges.every(([lo, hi]) => lo >= r[0] && hi <= r[1]);
+  if (old.type === 'range' && pick.type === 'range' && old.descriptor === pick.descriptor && sameDim(old, pick)) {
+    // A click inside a picked range (of the same colour, for a coloured part) takes that whole range out.
+    const inside = (r: Range) => pick.ranges.every(([lo, hi, cat]) => lo >= r[0] && hi <= r[1] && (r[2] === undefined || r[2] === cat));
     const hit = old.ranges.filter(inside);
     if (!hit.length) return undefined;
     return done(old.ranges.filter((r) => !hit.includes(r)), (ranges) => ({ ...old, ranges }));

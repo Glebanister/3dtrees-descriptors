@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { scaleLinear, scaleLog } from 'd3-scale';
-import { SELECTION_IDS } from '@/lib/selection';
+import { SELECTION_IDS, type Range } from '@/lib/selection';
+import type { DimKey } from '@/lib/dims';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
 import { choice, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
@@ -16,6 +17,8 @@ interface Props extends ChartProps {
   group?: (d: Dataset) => string;
   colors?: Record<string, string>;
   groupLabels?: Record<string, string>;
+  /** The colour dimension behind `group`: with it, a coloured part of a column can be picked on its own. */
+  dim?: DimKey;
   /** Shared x domain, for small multiples. */
   domain?: [number, number];
   bins?: number;
@@ -56,7 +59,8 @@ export function binCount(dom: [number, number], bins: number, log: boolean): num
 
 /**
  * A histogram stacked by `group`. Each selection is drawn as an outline in its colour:
- * the histogram of its own Datasets. Drag across bars to pick a value range.
+ * the histogram of its own Datasets. Drag across bars to pick a value range; a click or drag
+ * that starts on a coloured part keeps only that colour, like a segment of a stacked bar.
  */
 export function Histogram({
   datasets,
@@ -71,12 +75,13 @@ export function Histogram({
   group,
   colors = {},
   groupLabels = {},
+  dim,
   domain,
   bins = 0,
   height = 160,
   yMax,
 }: Props) {
-  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const [drag, setDrag] = useState<{ from: number; to: number; cat?: string } | null>(null);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const m = { l: 40, r: 8, t: 8, b: 22 };
@@ -113,16 +118,32 @@ export function Histogram({
   const rangeOf = (a: number, b: number): [number, number] =>
     integer ? [Math.round(layout[a].lo + 0.5), Math.round(layout[b].hi - 0.5)] : [layout[a].lo, layout[b].hi];
 
-  const binTip = (e: React.MouseEvent, a: number, b: number, dragging: boolean): TipState => {
-    const items = layout.slice(a, b + 1).flatMap((c) => c.items);
+  /** Is a bin inside a picked value range? */
+  const binIn = (c: { lo: number; hi: number }, [lo, hi]: Range) =>
+    integer ? c.lo + 0.5 >= lo && c.hi - 0.5 <= hi : c.lo >= lo - 1e-9 && c.hi <= hi + 1e-9;
+  /** The coloured part under the pointer, when parts can be picked. */
+  const catAt = (e: React.MouseEvent) => {
+    if (!dim || !group) return undefined;
+    const cat = (e.target as Element).getAttribute('data-cat');
+    return cat ? cat : undefined;
+  };
+  const itemsOf = (a: number, b: number, cat?: string) =>
+    layout.slice(a, b + 1).flatMap((c) => (cat === undefined ? c.items : c.items.filter((d) => group!(d) === cat)));
+  const labelOf = (a: number, b: number, cat?: string) => {
     const [lo, hi] = rangeOf(a, b);
+    const r = lo === hi && integer ? String(lo) : `${fmtEdge(lo)} – ${fmtEdge(hi)}`;
+    return cat === undefined ? r : `${groupLabels[cat] ?? cat} · ${r}`;
+  };
+
+  const binTip = (e: React.MouseEvent, a: number, b: number, dragging: boolean, cat?: string): TipState => {
+    const items = itemsOf(a, b, cat);
     return {
       ...localPoint(e, ref.current),
       content: (
         <>
-          <div className="font-medium">{lo === hi && integer ? lo : `${fmtEdge(lo)} – ${fmtEdge(hi)}`}</div>
+          <div className="font-medium">{labelOf(a, b, cat)}</div>
           <div>{fmtCount(items.length)} Datasets</div>
-          {group &&
+          {group && cat === undefined &&
             groups.map((g) => {
               const k = items.filter((d) => group(d) === g).length;
               return k ? (
@@ -133,7 +154,9 @@ export function Histogram({
             })}
           <SetCounts sets={sets} items={items} fmt={fmtCount} />
           <div className="text-muted-foreground">
-            {dragging ? `Release to see this range; hold ${MOD} to pick it.` : `Click or drag across bars to see their Datasets; ${MOD}-click or ${MOD}-drag picks, ${MOD}-click a picked range takes it out.`}
+            {dragging
+              ? `Release to see this range; hold ${MOD} to pick it.`
+              : `Click or drag across bars to see their Datasets; ${MOD}-click or ${MOD}-drag picks, ${MOD}-click a picked range takes it out.${dim ? ' Start on a colour to keep only that colour.' : ''}`}
           </div>
         </>
       ),
@@ -161,11 +184,12 @@ export function Histogram({
             setDrag(null);
             setTip(null);
             const [lo, hi] = rangeOf(a, b);
+            const cat = drag.cat;
             onChoose(
               choice(
-                { type: 'range', descriptor, ranges: [[lo, hi]] },
-                layout.slice(a, b + 1).flatMap((c) => c.items.map((d) => d.id)),
-                lo === hi && integer ? String(lo) : `${fmtEdge(lo)} – ${fmtEdge(hi)}`,
+                cat === undefined ? { type: 'range', descriptor, ranges: [[lo, hi]] } : { type: 'range', descriptor, dim, ranges: [[lo, hi, cat]] },
+                itemsOf(a, b, cat).map((d) => d.id),
+                labelOf(a, b, cat),
                 e,
               ),
             );
@@ -182,17 +206,20 @@ export function Histogram({
           {layout.map((c, i) => {
             const x0 = x(c.lo);
             const w = Math.max(1, x(c.hi) - x0 - 1);
-            const inFocus = focus?.type === 'range' && focus.descriptor === descriptor && focus.ranges.some(([lo, hi]) => (integer ? c.lo + 0.5 >= lo && c.hi - 0.5 <= hi : c.lo >= lo - 1e-9 && c.hi <= hi + 1e-9));
-            const inDrag = inFocus || (drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to));
+            // Lit: the whole column, or only some colours of it.
+            const focused = focus?.type === 'range' && focus.descriptor === descriptor ? focus.ranges.filter((r) => binIn(c, r)) : [];
+            const dragged = drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to);
+            const litCats = new Set<string>([...focused.flatMap((r) => (r[2] !== undefined ? [r[2]] : [])), ...(dragged && drag.cat !== undefined ? [drag.cat] : [])]);
+            const inDrag = focused.some((r) => r[2] === undefined) || (dragged && drag.cat === undefined);
             let acc = 0;
             return (
               <g
                 key={i}
                 className="cursor-pointer"
-                onMouseDown={() => setDrag({ from: i, to: i })}
+                onMouseDown={(e) => setDrag({ from: i, to: i, cat: catAt(e) })}
                 onMouseEnter={() => drag && setDrag({ ...drag, to: i })}
                 onMouseMove={(e) =>
-                  setTip(drag ? binTip(e, Math.min(drag.from, i), Math.max(drag.from, i), true) : binTip(e, i, i, false))
+                  setTip(drag ? binTip(e, Math.min(drag.from, i), Math.max(drag.from, i), true, drag.cat) : binTip(e, i, i, false, catAt(e)))
                 }
               >
                 <rect
@@ -209,8 +236,20 @@ export function Histogram({
                   const yTop = y(acc + k);
                   const h = y(acc) - yTop;
                   acc += k;
+                  const lit = litCats.has(g);
                   return (
-                    <rect key={g} x={x0} y={yTop} width={w} height={h} fill={colors[g] ?? 'var(--base-mark)'} opacity={sets.length ? 0.45 : 0.85} />
+                    <rect
+                      key={g}
+                      data-cat={g}
+                      x={x0}
+                      y={yTop}
+                      width={w}
+                      height={h}
+                      fill={colors[g] ?? 'var(--base-mark)'}
+                      fillOpacity={lit ? 1 : sets.length ? 0.45 : 0.85}
+                      stroke={lit ? 'var(--foreground)' : undefined}
+                      strokeWidth={lit ? 1.5 : undefined}
+                    />
                   );
                 })}
               </g>
@@ -221,7 +260,43 @@ export function Histogram({
             // Neighbouring picked bins make one ring. Every ring spans the full height, and
             // each selection's ring sits a little further inside, so none hides another.
             const k = SELECTION_IDS.indexOf(mk.selection);
-            const spans = mk.rule.ranges
+            const rule = mk.rule;
+            // A coloured part gets its own ring in every column it spans, as a bar segment does.
+            const parts = rule.ranges.flatMap((r) => {
+              if (r[2] === undefined || !group || rule.dim !== dim) return [];
+              return layout.flatMap((c, ci) => {
+                if (!binIn(c, r)) return [];
+                let below = 0;
+                for (const g of groups) {
+                  const k = c.items.filter((d) => group(d) === g).length;
+                  if (g === r[2]) return k ? [{ ci, lo: below, hi: below + k }] : [];
+                  below += k;
+                }
+                return [];
+              });
+            });
+            const inset = 1 + k * 1.5;
+            const partRings = parts.map((p) => {
+              const x0 = x(layout[p.ci].lo) - 1 + inset;
+              const w = Math.max(2, x(layout[p.ci].hi) - x(layout[p.ci].lo) + 1 - 2 * inset);
+              const yTop = y(p.hi) - 1 + inset;
+              return (
+                <rect
+                  key={`${mk.selection}-p${p.ci}-${p.lo}`}
+                  pointerEvents="none"
+                  x={x0}
+                  y={yTop}
+                  width={w}
+                  height={Math.max(2, y(p.lo) - y(p.hi) + 2 - 2 * inset)}
+                  rx={2}
+                  fill="none"
+                  stroke={mk.color}
+                  strokeWidth={2}
+                />
+              );
+            });
+            const spans = rule.ranges
+              .filter((r) => r[2] === undefined)
               .map(([lo, hi]) => [Math.max(xDom[0], integer ? lo - 0.5 : lo), Math.min(xDom[1], integer ? hi + 0.5 : hi)] as [number, number])
               .filter(([a, b]) => b > a && !(log && a <= 0))
               .sort((p, q) => p[0] - q[0])
@@ -231,7 +306,7 @@ export function Histogram({
                 else acc.push([...r]);
                 return acc;
               }, []);
-            return spans.map(([a, b], ri) => {
+            return [...partRings, ...spans.map(([a, b], ri) => {
               const inset = 1 + k * 3;
               const x0 = x(a) + inset - 1;
               const w = Math.max(2, x(b) - x(a) - 2 * inset + 1);
@@ -251,7 +326,7 @@ export function Histogram({
                   strokeWidth={2}
                 />
               );
-            });
+            })];
           })}
           {sets.map((s) => {
             // The selection's own histogram, as a stepped outline.

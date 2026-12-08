@@ -28,6 +28,16 @@ def test_selection_is_and_of_steps(df):
     assert out["in_A"].sum() == expected.sum() > 0
 
 
+def test_coloured_range_keeps_its_colour(df):
+    """A coloured part of a histogram column: [lo, hi, cat] keeps only that category; [lo, hi] keeps all."""
+    rule = {"type": "range", "descriptor": "acquisition_year", "dim": "platform", "ranges": [[2021, 2021, "ULS"], [2014, 2017]]}
+    year = df["acquisition_year"]
+    expected = ((year == 2021) & (df["platform"] == "ULS")) | year.between(2014, 2017)
+    sel = {"id": "A", "steps": [{"id": "filter", "rule": {"type": "filter", "platforms": [], "location": "all", "methods": "any"}},
+                                {"id": "s1", "rule": rule}]}
+    assert kit.apply_selections(df, [sel])["in_A"].sum() == expected.sum() > 0
+
+
 def test_paused_step_is_skipped(df):
     sel = {"id": "B", "steps": [
         {"id": "filter", "rule": {"type": "filter", "platforms": ["TLS"], "location": "all", "methods": "any"}},

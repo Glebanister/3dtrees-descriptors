@@ -21,7 +21,7 @@ import type { SourceRecord } from '@/lib/types';
 import { categories, colorOf, dimGroups, getDim, labelOf, REF, type DimKey } from '@/lib/dims';
 import { download, REPO, slug, toMarimo } from '@/lib/export';
 import { saveView } from '@/lib/data';
-import { fmtCount, fmtValue, plural } from '@/lib/format';
+import { fmtCount, fmtValue, lowerFirst, plural } from '@/lib/format';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
 import { evaluate, type Evaluated, type Rule } from '@/lib/selection';
 import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, pairIndex, preset as findPreset, sameSpec, scatterPairs, type ChartSpec, type ScatterPair } from '@/lib/spec';
@@ -457,7 +457,7 @@ function useViewBody(
       spec.kind === 'outliers'
         ? findOutliers(all, descriptors, {
             descriptor: spec.descriptor,
-            baseline: spec.baseline ? (d) => getDim(spec.baseline!).of(d)[0] ?? '' : () => 'all',
+            baseline: spec.baseline ? (d) => getDim(spec.baseline!).of(d)[0] ?? null : () => 'all',
             threshold: spec.threshold,
           })
         : null,
@@ -515,6 +515,7 @@ function useViewBody(
             group: (d: Dataset) => color.of(d)[0] ?? '',
             colors: Object.fromEntries(colorKeys.map((k, i) => [k, colorOf(color, k, i)])),
             groupLabels: Object.fromEntries(colorKeys.map((k) => [k, labelOf(color, k)])),
+            dim: color.key,
           }
         : {};
       let chart: ReactNode;
@@ -604,7 +605,7 @@ function useViewBody(
         coverage: {
           shown: inSets ? scopeSets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked,
           total: inSets ? scopeSets.reduce((n, s) => n + s.members.size, 0) : total,
-          missing: [[spec.baseline ? `in a ${getDim(spec.baseline).label.toLowerCase()} group with under ${MIN_GROUP} values, too few to judge` : `without a value${desc ? ` for ${desc.label}` : ''}`, (inSets ? scopeSets.reduce((n, s) => n + s.members.size, 0) : total) - (inSets ? scopeSets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked)]],
+          missing: [[spec.baseline ? `without a value for ${lowerFirst(getDim(spec.baseline).label)}, or in a group with under ${MIN_GROUP} values, too few to judge` : `without a value${desc ? ` for ${desc.label}` : ''}`, (inSets ? scopeSets.reduce((n, s) => n + s.members.size, 0) : total) - (inSets ? scopeSets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked)]],
           note: `${plural(rows.length, 'outlier value')} beyond ${spec.threshold} robust deviations${rows.length > spec.limit ? `; the ${spec.limit} strongest listed` : ''}. “Typical” is judged against the whole Catalog.`,
         },
         perSet: sets.length ? (
@@ -875,7 +876,7 @@ function DimSelect({ value, onChange, allowNone, label, only }: { value: DimKey 
                   {g.keys.map((k) => {
                     const dim = getDim(k);
                     return (
-                      <CommandItem key={k} value={`${dim.label} ${g.group}`} onSelect={() => choose(k)} title={dim.help}>
+                      <CommandItem key={k} value={`${dim.label} ${g.group}${dim.keywords ? ` ${dim.keywords}` : ''}`} onSelect={() => choose(k)} title={dim.help}>
                         <span className="flex-1 truncate">{dim.label}</span>
                         <span className="text-[10px] text-muted-foreground tabular-nums">{fmtCount(count(k))}</span>
                         {k === value && <Check className="size-3.5" />}

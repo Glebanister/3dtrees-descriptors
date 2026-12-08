@@ -123,7 +123,8 @@ a new category or rule, add it to the kit **and** to `site/src/lib/dims.ts` or
 
 A **selection** is a list of steps ANDed together; each step is a rule:
 `filter` (platforms, location, methods), `cats` (dim, values), `cells` (two dims),
-`range` (descriptor, ranges), `box` (lon/lat), `ids`. Bins of a descriptor are written
+`range` (descriptor, ranges; a range `[lo, hi, cat]` keeps only category `cat` of `dim`,
+a coloured part of a histogram column), `box` (lon/lat), `ids`. Bins of a descriptor are written
 `bin:<descriptor>` with values `"lo|hi"`; reference bins are `ref:<variable>` with the
 map's own bin labels (e.g. `ref:canopy_height`, `"20–25"`).
 

@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Maximize, Minus, Plus } from 'lucide-react';
-import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
+import { categories, colorOf, getDim, labelOf, REF, type Dim } from '@/lib/dims';
 import { matches } from '@/lib/selection';
 import { fmtCount, plural } from '@/lib/format';
 import { analogues, type Neighbours } from '@/lib/coverage';
 import type { AlphaEarthType, Dataset, WorldTable } from '@/lib/types';
 import { useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import { choice, isSelect, localPoint, MOD, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, isSelect, localPoint, MOD, Tip, useWidth, type ChartProps, type Mark, type TipState } from './common';
 
 /**
  * Pale (has an analogue) to dark ink (none), the same scale as the map's cells. Lightness only, no hue:
@@ -19,11 +19,15 @@ const mixRgb = (t: number, dark: boolean) => {
   return a.map((c, i) => Math.round(c + (b[i] - c) * t));
 };
 export const mix = (t: number, dark: boolean) => `rgb(${mixRgb(t, dark).join(',')})`;
+/** mix() in 1% steps, for the canvas. */
+const MIX = { light: Array.from({ length: 101 }, (_, i) => mix(i / 100, false)), dark: Array.from({ length: 101 }, (_, i) => mix(i / 100, true)) };
 
 /** Screen size of a density bin; zooming in makes each bin hold less of the space, so detail appears. */
 const BIN = 6;
 const PANEL = 280;
 const PAD = 8;
+/** The dim that holds each Dataset's AlphaEarth type. */
+const TYPE_DIM = `${REF}alphaearth_type`;
 
 interface View {
   cx: number;
@@ -31,6 +35,7 @@ interface View {
   /** Data units per pixel. */
   u: number;
 }
+type Box = readonly [number, number, number, number];
 
 interface Props extends ChartProps {
   world: WorldTable;
@@ -44,18 +49,36 @@ interface Props extends ChartProps {
   height: number;
 }
 
+interface TypeStat {
+  i: number;
+  t: AlphaEarthType;
+  n: number;
+  gap: number;
+  box: Box | null;
+  /** Datasets of the Catalog of this type. */
+  datasets: number;
+}
+
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** "03 · Boreal, N Asia · −2 °C · …" → number and name. */
 const parts = (label: string) => {
   const [num, name] = label.split(' · ');
   return { num, name: name ?? label };
 };
+/** A CSS colour the canvas understands: `var(--x)` is read off the element. */
+const resolve = (c: string, el: Element) => {
+  const m = /^var\((--[\w-]+)\)$/.exec(c);
+  return m ? getComputedStyle(el).getPropertyValue(m[1]).trim() || '#64748b' : c;
+};
+/** Ring colour of a type when it is picked. */
+const typeMark = (marks: Mark[], label: string) => marks.find((m) => m.rule.type === 'cats' && m.rule.dim === TYPE_DIM && m.rule.values.includes(label))?.color;
 
 /**
  * World forest in AlphaEarth space (a 2D UMAP of the embeddings), zoomable. Each small bin is shaded
  * like the map's cells: its colour is the share of its forest without an analogue (pale → dark),
  * its strength how much world forest it holds. Datasets are dots on top. Beside it, the AlphaEarth
- * types ranked by how much of them lacks an analogue; hovering one lights it up, clicking zooms to it.
+ * types ranked by how much of them lacks an analogue; hovering one lights it up, clicking zooms to it,
+ * ⌘-clicking picks its Datasets. Bins and dots are drawn on canvas so panning stays smooth.
  */
 export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, color, height, datasets, sets, onChoose, marks = [] }: Props) {
   const ae = world.alphaearth!;
@@ -65,11 +88,14 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
   const cw = side ? width - PANEL - 16 : width;
   const W = Math.max(0, cw - 2 * PAD);
   const H = height - 2 * PAD;
+  const N = world.points;
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const binCanvas = useRef<HTMLCanvasElement>(null);
+  const dotCanvas = useRef<HTMLCanvasElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [tip, setTip] = useState<TipState | null>(null);
   const [hoverType, setHoverType] = useState<number | null>(null);
+  const [hoverDot, setHoverDot] = useState<number | null>(null);
   const [lasso, setLassoState] = useState<[number, number][] | null>(null);
   const lassoRef = useRef<[number, number][] | null>(null);
   const setLasso = (l: [number, number][] | null) => {
@@ -79,56 +105,64 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
   // A drag (pan or lasso) ends with a click: swallow it.
   const dragged = useRef(false);
 
-  // --- Types: per world point, its index into `types`.
-  const types = ae.types ?? [];
-  const typeOf = useMemo(() => {
+  // --- World points as flat arrays, once.
+  const types = useMemo(() => ae.types ?? [], [ae]);
+  const { px, py, typeOf } = useMemo(() => {
+    const px = new Float32Array(N);
+    const py = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const p = ae.xy[i];
+      px[i] = p ? p[0] : NaN;
+      py[i] = p ? p[1] : NaN;
+    }
+    const typeOf = new Int16Array(N).fill(-1);
     const v = world.variables.find((x) => x.id === 'alphaearth_type');
     const codes = world.codes.alphaearth_type;
-    const out = new Int16Array(world.points).fill(-1);
-    if (!v || !codes) return out;
-    const byLabel = new Map(types.map((t, i) => [t.label, i]));
-    const map = v.order.map((l) => byLabel.get(l) ?? -1);
-    for (let i = 0; i < world.points; i++) out[i] = codes[i] >= 0 ? map[codes[i]] : -1;
-    return out;
-  }, [world, types]);
+    if (v && codes) {
+      const byLabel = new Map(types.map((t, i) => [t.label, i]));
+      const map = v.order.map((l) => byLabel.get(l) ?? -1);
+      for (let i = 0; i < N; i++) typeOf[i] = codes[i] >= 0 ? map[codes[i]] : -1;
+    }
+    return { px, py, typeOf };
+  }, [ae, world, types, N]);
   const countryOf = useMemo(() => {
     const v = world.variables.find((x) => x.id === 'country');
     return { order: v?.order ?? [], codes: world.codes.country ?? [] };
   }, [world]);
 
   /** Per type: world points, of them without an analogue, and where in the space it mostly lies. */
-  const typeStats = useMemo(() => {
+  const typeStats = useMemo((): Omit<TypeStat, 'datasets'>[] => {
     const n = new Array(types.length).fill(0);
     const gap = new Array(types.length).fill(0);
     const xs: number[][] = types.map(() => []);
     const ys: number[][] = types.map(() => []);
-    for (let i = 0; i < world.points; i++) {
+    for (let i = 0; i < N; i++) {
       const t = typeOf[i];
-      const p = ae.xy[i];
-      if (t < 0 || !p || cov[i] === 2) continue;
+      if (t < 0 || Number.isNaN(px[i]) || cov[i] === 2) continue;
       n[t]++;
       if (cov[i] === 0) gap[t]++;
-      xs[t].push(p[0]);
-      ys[t].push(p[1]);
+      xs[t].push(px[i]);
+      ys[t].push(py[i]);
     }
     const q = (a: number[], f: number) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
     return types.map((t, i) => {
       const sx = xs[i].sort((a, b) => a - b);
       const sy = ys[i].sort((a, b) => a - b);
-      return {
-        i,
-        t,
-        n: n[i],
-        gap: n[i] ? gap[i] / n[i] : 0,
-        box: sx.length ? ([q(sx, 0.03), q(sy, 0.03), q(sx, 0.97), q(sy, 0.97)] as const) : null,
-      };
+      return { i, t, n: n[i], gap: n[i] ? gap[i] / n[i] : 0, box: sx.length ? ([q(sx, 0.03), q(sy, 0.03), q(sx, 0.97), q(sy, 0.97)] as const) : null };
     });
-  }, [types, typeOf, ae.xy, cov, world.points]);
-  const ranked = useMemo(() => [...typeStats].filter((s) => s.n > 0).sort((a, b) => b.gap * b.t.world_share - a.gap * a.t.world_share), [typeStats]);
+  }, [types, typeOf, px, py, cov, N]);
+  const typeCount = useMemo(() => {
+    const dim = getDim(TYPE_DIM);
+    const m = new Map<string, number>();
+    for (const d of datasets) for (const k of dim.of(d)) m.set(k, (m.get(k) ?? 0) + 1);
+    return m;
+  }, [datasets]);
+  const stats = useMemo(() => typeStats.map((s) => ({ ...s, datasets: typeCount.get(s.t.label) ?? 0 })), [typeStats, typeCount]);
+  const ranked = useMemo(() => [...stats].filter((s) => s.n > 0).sort((a, b) => b.gap * b.t.world_share - a.gap * a.t.world_share), [stats]);
 
   // --- Extent and view.
   const pts = useMemo(() => datasets.filter((d) => d.values.alphaearth_x != null && d.values.alphaearth_y != null), [datasets]);
-  const extent = useMemo(() => {
+  const extent = useMemo((): Box => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const add = (x: number, y: number) => {
       if (x < x0) x0 = x;
@@ -136,77 +170,115 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     };
-    for (const p of ae.xy) if (p) add(p[0], p[1]);
+    for (let i = 0; i < N; i++) if (!Number.isNaN(px[i])) add(px[i], py[i]);
     for (const d of pts) add(d.values.alphaearth_x!, d.values.alphaearth_y!);
-    return [x0, y0, x1, y1] as const;
-  }, [ae.xy, pts]);
-  const fit = (box: readonly [number, number, number, number], pad = 1.04): View => ({
+    return [x0, y0, x1, y1];
+  }, [px, py, N, pts]);
+  const fit = (box: Box, pad = 1.04): View => ({
     cx: (box[0] + box[2]) / 2,
     cy: (box[1] + box[3]) / 2,
     u: Math.max((box[2] - box[0]) / Math.max(1, W), (box[3] - box[1]) / Math.max(1, H)) * pad,
   });
-  const [view, setView] = useState<View | null>(null);
+  const [view, setViewNow] = useState<View | null>(null);
+  // Pans and wheel zooms come faster than frames: keep the last one and apply it once per frame.
+  const pending = useRef<View | null>(null);
+  const frame = useRef(0);
+  const setView = (nv: View | null, now = false) => {
+    if (now || nv === null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      pending.current = null;
+      return setViewNow(nv);
+    }
+    pending.current = nv;
+    if (!frame.current)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        const p = pending.current;
+        pending.current = null;
+        setViewNow(p);
+      });
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const home = useMemo(() => fit(extent), [extent, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = view ?? home;
   const zoom = home.u / v.u;
   const sx = (x: number) => PAD + W / 2 + (x - v.cx) / v.u;
   const sy = (y: number) => PAD + H / 2 - (y - v.cy) / v.u;
-  const inv = (px: number, py: number) => ({ x: v.cx + (px - PAD - W / 2) * v.u, y: v.cy - (py - PAD - H / 2) * v.u });
-  const zoomAt = (px: number, py: number, f: number) => {
-    const p = inv(px, py);
-    const u = Math.min(home.u * 1.5, Math.max(home.u / 200, v.u / f));
-    setView({ u, cx: p.x - (px - PAD - W / 2) * u, cy: p.y + (py - PAD - H / 2) * u });
+  /** Zoom by f around a screen point, from the latest view (pending or shown). */
+  const zoomAt = (x: number, y: number, f: number, now = false) => {
+    const b = pending.current ?? view ?? home;
+    const dx = b.cx + (x - PAD - W / 2) * b.u;
+    const dy = b.cy - (y - PAD - H / 2) * b.u;
+    const u = Math.min(home.u * 1.5, Math.max(home.u / 200, b.u / f));
+    setView({ u, cx: dx - (x - PAD - W / 2) * u, cy: dy + (y - PAD - H / 2) * u }, now);
   };
-  // Live for the native wheel listener.
   const live = useRef({ zoomAt });
   live.current = { zoomAt };
 
-  // --- Bins of the current view.
+  // --- Bins of the current view: which bin each world point falls in, and per bin its counts.
   const nx = Math.max(1, Math.ceil(W / BIN));
   const ny = Math.max(1, Math.ceil(H / BIN));
-  const binOf = (i: number): number => {
-    const p = ae.xy[i];
-    if (!p || cov[i] === 2) return -1;
-    const bx = Math.floor(((p[0] - v.cx) / v.u + W / 2) / BIN);
-    const by = Math.floor((H / 2 - (p[1] - v.cy) / v.u) / BIN);
-    return bx < 0 || by < 0 || bx >= nx || by >= ny ? -1 : by * nx + bx;
-  };
   const bins = useMemo(() => {
+    const of = new Int32Array(N);
     const n = new Uint32Array(nx * ny);
     const gap = new Uint32Array(nx * ny);
-    const lit = new Uint32Array(nx * ny);
-    for (let i = 0; i < world.points; i++) {
-      const b = binOf(i);
-      if (b < 0) continue;
-      n[b]++;
-      if (cov[i] === 0) gap[b]++;
-      if (hoverType !== null && typeOf[i] === hoverType) lit[b]++;
-    }
+    const ox = W / 2 - v.cx / v.u;
+    const oy = H / 2 + v.cy / v.u;
+    const k = 1 / v.u;
     let max = 1;
-    for (const c of n) if (c > max) max = c;
-    return { n, gap, lit, max };
-  }, [v.cx, v.cy, v.u, W, H, cov, hoverType, typeOf, world.points]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (let i = 0; i < N; i++) {
+      const x = px[i];
+      if (x !== x || cov[i] === 2) {
+        of[i] = -1;
+        continue;
+      }
+      const bx = Math.floor((x * k + ox) / BIN);
+      const by = Math.floor((oy - py[i] * k) / BIN);
+      if (bx < 0 || by < 0 || bx >= nx || by >= ny) {
+        of[i] = -1;
+        continue;
+      }
+      const b = by * nx + bx;
+      of[i] = b;
+      if (++n[b] > max) max = n[b];
+      if (cov[i] === 0) gap[b]++;
+    }
+    return { of, n, gap, max };
+  }, [v.cx, v.cy, v.u, W, H, nx, ny, px, py, cov, N]);
+  const lit = useMemo(() => {
+    if (hoverType === null) return null;
+    const out = new Uint32Array(nx * ny);
+    for (let i = 0; i < N; i++) if (bins.of[i] >= 0 && typeOf[i] === hoverType) out[bins.of[i]]++;
+    return out;
+  }, [bins, hoverType, typeOf, nx, ny, N]);
 
-  useEffect(() => {
-    const cv = canvasRef.current;
-    if (!cv || W <= 0) return;
+  const sizeCanvas = (cv: HTMLCanvasElement) => {
     const dpr = window.devicePixelRatio || 1;
-    cv.width = Math.round(cw * dpr);
-    cv.height = Math.round(height * dpr);
+    const w = Math.round(cw * dpr);
+    const h = Math.round(height * dpr);
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
     const g = cv.getContext('2d')!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, cw, height);
-    const { n, gap, lit, max } = bins;
+    return g;
+  };
+
+  useEffect(() => {
+    const cv = binCanvas.current;
+    if (!cv || W <= 0) return;
+    const g = sizeCanvas(cv);
+    const ramp = MIX[dark ? 'dark' : 'light'];
+    const { n, gap, max } = bins;
     for (let b = 0; b < n.length; b++) {
       if (!n[b]) continue;
-      const strength = Math.sqrt(n[b] / max);
-      let a = 0.18 + 0.82 * strength;
-      if (hoverType !== null) a = lit[b] ? 0.35 + 0.65 * Math.sqrt(lit[b] / n[b]) : 0.06;
-      const [r, gg, bb] = mixRgb(gap[b] / n[b], dark);
-      g.fillStyle = `rgba(${r},${gg},${bb},${a})`;
+      g.globalAlpha = lit ? (lit[b] ? 0.35 + 0.65 * Math.sqrt(lit[b] / n[b]) : 0.06) : 0.18 + 0.82 * Math.sqrt(n[b] / max);
+      g.fillStyle = ramp[Math.round((gap[b] / n[b]) * 100)];
       g.fillRect(PAD + (b % nx) * BIN, PAD + Math.floor(b / nx) * BIN, BIN - 0.5, BIN - 0.5);
     }
-  }, [bins, cw, height, W, nx, hoverType, dark]);
+    g.globalAlpha = 1;
+  }, [bins, lit, cw, height, W, nx, dark]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Wheel zoom; React's wheel listener is passive, so bind it natively.
   useEffect(() => {
@@ -221,21 +293,67 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
     return () => el.removeEventListener('wheel', onWheel);
   }, [width]);
 
-  // --- Datasets.
-  const colorKeys = color ? categories(color, pts) : [];
-  const fill = (d: Dataset) => {
-    if (!color) return 'var(--base-mark)';
-    const k = color.of(d)[0];
-    return k === undefined ? '#cbd5e1' : colorOf(color, k, colorKeys.indexOf(k));
+  // --- Datasets, drawn on their own canvas.
+  const colorKeys = useMemo(() => (color ? categories(color, pts) : []), [color, pts]);
+  const dotStyle = useMemo(() => {
+    const picked = new Map<number, string>();
+    for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
+    const out = pts.map((d) => {
+      const own = sets.find((s) => s.members.has(d.id));
+      const k = color?.of(d)[0];
+      const fill = own ? own.color : !color ? 'var(--base-mark)' : k === undefined ? '#cbd5e1' : colorOf(color, k, colorKeys.indexOf(k));
+      return { d, fill, own: !!own, faded: sets.length > 0 && !own, ring: picked.get(d.id) };
+    });
+    // Faded first, then the rest, then selection members on top.
+    const rank = (s: (typeof out)[number]) => (s.faded ? 0 : 1) + (s.own ? 1 : 0);
+    return out.sort((a, b) => rank(a) - rank(b));
+  }, [pts, sets, marks, color, colorKeys]);
+  const r0 = Math.min(5, 2.8 * Math.max(1, Math.sqrt(zoom) * 0.7));
+  const dotXY = useMemo(() => dotStyle.map(({ d }) => [sx(d.values.alphaearth_x!), sy(d.values.alphaearth_y!)] as const), [dotStyle, v.cx, v.cy, v.u, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const cv = dotCanvas.current;
+    if (!cv || W <= 0) return;
+    const g = sizeCanvas(cv);
+    const bg = resolve('var(--background)', cv);
+    const base = resolve('var(--base-mark)', cv);
+    g.lineWidth = 0.8;
+    g.strokeStyle = bg;
+    for (let i = 0; i < dotStyle.length; i++) {
+      const [x, y] = dotXY[i];
+      if (x < -10 || y < -10 || x > cw + 10 || y > height + 10) continue;
+      const s = dotStyle[i];
+      const r = (s.own ? r0 * 1.3 : r0) + (i === hoverDot ? 1.5 : 0);
+      g.globalAlpha = s.faded ? 0.3 : 0.95;
+      g.fillStyle = s.fill === 'var(--base-mark)' ? base : s.fill;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      if (s.ring) {
+        g.globalAlpha = 1;
+        g.strokeStyle = s.ring;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(x, y, r + 3, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle = bg;
+        g.lineWidth = 0.8;
+      }
+    }
+    g.globalAlpha = 1;
+  }, [dotXY, dotStyle, hoverDot, r0, cw, height, W, dark]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The Dataset dot under a screen point, if any (the topmost one). */
+  const dotAt = (x: number, y: number): number | null => {
+    const lim = (r0 + 2) ** 2;
+    for (let i = dotXY.length - 1; i >= 0; i--) if ((dotXY[i][0] - x) ** 2 + (dotXY[i][1] - y) ** 2 <= lim) return i;
+    return null;
   };
-  const picked = new Map<number, string>();
-  for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
   const byId = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
 
   // --- Type labels: biggest types first, skipping any that would overlap one already placed.
   const placed = useMemo(() => {
-    const out: { s: (typeof typeStats)[number]; x: number; y: number }[] = [];
-    for (const s of [...typeStats].sort((a, b) => b.t.world_share - a.t.world_share)) {
+    const out: { s: TypeStat; x: number; y: number }[] = [];
+    for (const s of [...stats].sort((a, b) => b.t.world_share - a.t.world_share)) {
       if (!s.t.center) continue;
       const x = sx(s.t.center[0]);
       const y = sy(s.t.center[1]);
@@ -244,30 +362,44 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       out.push({ s, x, y });
     }
     return out;
-  }, [typeStats, v.cx, v.cy, v.u, W, H, hoverType]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stats, v.cx, v.cy, v.u, W, H, hoverType]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // --- Pointer: drag pans, ⌘-drag lassos, hover reads the bin.
+  /** Plain click on a type zooms to it; ⌘-click picks (or unpicks) its Datasets. */
+  const onTypeRef = useRef<(s: TypeStat, e: React.MouseEvent) => void>(() => {});
+  onTypeRef.current = (s, e) => {
+    if (isSelect(e)) {
+      const dim = getDim(TYPE_DIM);
+      const ids = datasets.filter((d) => dim.of(d).includes(s.t.label)).map((d) => d.id);
+      const { num, name } = parts(s.t.label);
+      onChoose(choice({ type: 'cats', dim: TYPE_DIM, values: [s.t.label] }, ids, `AlphaEarth type ${num} ${name}`, e));
+    } else if (s.box) setView(fit(s.box, 1.25), true);
+  };
+  // Stable, so the memoised panel does not re-render on every pan.
+  const onType = useMemo(() => (s: TypeStat, e: React.MouseEvent) => onTypeRef.current(s, e), []);
+
+  // --- Pointer: drag pans, ⌘-drag lassos, hover reads the dot or the bin.
   const drag = useRef<{ x: number; y: number; v: View } | null>(null);
   const local = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const binPoints = (px: number, py: number): number[] => {
-    const bx = Math.floor((px - PAD) / BIN);
-    const by = Math.floor((py - PAD) / BIN);
+  const binPoints = (x: number, y: number): number[] => {
+    const bx = Math.floor((x - PAD) / BIN);
+    const by = Math.floor((y - PAD) / BIN);
     if (bx < 0 || by < 0 || bx >= nx || by >= ny) return [];
     const want = by * nx + bx;
+    if (!bins.n[want]) return [];
     const out: number[] = [];
-    for (let i = 0; i < world.points; i++) if (binOf(i) === want) out.push(i);
+    for (let i = 0; i < N; i++) if (bins.of[i] === want) out.push(i);
     return out;
   };
-  const top = (pts: number[], key: (i: number) => string | null, k = 3) => {
+  const top = (p: number[], key: (i: number) => string | null, k = 3) => {
     const m = new Map<string, number>();
-    for (const i of pts) {
+    for (const i of p) {
       const s = key(i);
       if (s) m.set(s, (m.get(s) ?? 0) + 1);
     }
-    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([s, c]) => `${s} ${pct(c / pts.length)}`);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, k).map(([s, c]) => `${s} ${pct(c / p.length)}`);
   };
   const binTip = (p: number[]) => {
     const gaps = p.filter((i) => cov[i] === 0).length;
@@ -290,9 +422,28 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       </>
     );
   };
+  const dotTip = (d: Dataset) => {
+    const own = sets.filter((s) => s.members.has(d.id));
+    const t = getDim(TYPE_DIM).of(d)[0];
+    return (
+      <>
+        <div className="font-medium">
+          #{d.id} {d.collection ?? d.title}
+        </div>
+        {color && <div>{labelOf(color, color.of(d)[0] ?? '–')}</div>}
+        {t && <div>AlphaEarth type {t}</div>}
+        {own.map((s) => (
+          <div key={s.selection.id} style={{ color: s.color }}>
+            In selection {s.selection.id}
+          </div>
+        ))}
+        <div className="text-muted-foreground">Click to see it; {MOD}-click to pick it; {MOD}-drag to lasso many.</div>
+      </>
+    );
+  };
 
   const onDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (e.target as Element).tagName !== 'svg') return;
     dragged.current = false;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -314,30 +465,41 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
     const d = drag.current;
     if (d) {
       if (!dragged.current && Math.hypot(p.x - d.x, p.y - d.y) < 3) return;
+      if (!dragged.current) {
+        setTip(null);
+        setHoverDot(null);
+      }
       dragged.current = true;
-      setTip(null);
       setView({ ...d.v, cx: d.v.cx - (p.x - d.x) * d.v.u, cy: d.v.cy + (p.y - d.y) * d.v.u });
       return;
     }
-    if ((e.target as Element).tagName !== 'svg') return; // a dot or label has its own tip
-    const pts = binPoints(p.x, p.y);
-    setTip(pts.length ? { ...localPoint(e, ref.current), content: binTip(pts) } : null);
+    if ((e.target as Element).tagName !== 'svg') return; // a type label has its own tip
+    const di = dotAt(p.x, p.y);
+    setHoverDot(di);
+    if (di !== null) return setTip({ ...localPoint(e, ref.current), content: dotTip(dotStyle[di].d) });
+    const bp = binPoints(p.x, p.y);
+    setTip(bp.length ? { ...localPoint(e, ref.current), content: binTip(bp) } : null);
   };
   const onUp = (e: React.PointerEvent<SVGSVGElement>) => {
     drag.current = null;
     const l = lassoRef.current;
     if (!l) return;
     setLasso(null);
-    const xs = l.map((p) => p[0]);
-    const ys = l.map((p) => p[1]);
+    const xs = l.map((q) => q[0]);
+    const ys = l.map((q) => q[1]);
     if (Math.max(...xs) - Math.min(...xs) < 4 && Math.max(...ys) - Math.min(...ys) < 4) return;
     dragged.current = true;
-    const ids = pts.filter((d) => inside(sx(d.values.alphaearth_x!), sy(d.values.alphaearth_y!), l)).map((d) => d.id);
+    const ids = dotStyle.filter((_, i) => inside(dotXY[i][0], dotXY[i][1], l)).map((s) => s.d.id);
     if (ids.length) onChoose({ ...choice({ type: 'ids', ids }, ids, plural(ids.length, 'Dataset'), e), select: true });
   };
-  const onBackgroundClick = (e: React.MouseEvent<SVGSVGElement>) => {
+  const onClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (dragged.current || (e.target as Element).tagName !== 'svg') return;
     const p = local(e);
+    const di = dotAt(p.x, p.y);
+    if (di !== null) {
+      const d = dotStyle[di].d;
+      return onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], d.title ?? `Dataset ${d.id}`, e));
+    }
     const bp = binPoints(p.x, p.y);
     if (!bp.length) return;
     const ids = analogues(nb, bp, catalogMask, maxByte);
@@ -369,7 +531,8 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       )}
       <div className={cn('flex gap-4', !side && 'flex-col')}>
         <div className="relative shrink-0 overflow-hidden rounded-md border" style={{ width: cw, height }}>
-          <canvas ref={canvasRef} className="pointer-events-none absolute inset-0" style={{ width: cw, height }} />
+          <canvas ref={binCanvas} className="pointer-events-none absolute inset-0" style={{ width: cw, height }} />
+          <canvas ref={dotCanvas} className="pointer-events-none absolute inset-0" style={{ width: cw, height }} />
           {width > 0 && (
             <svg
               ref={svgRef}
@@ -377,7 +540,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
               height={height}
               role="img"
               aria-label="World forest and Datasets in AlphaEarth space"
-              className={cn('absolute inset-0 touch-none', lasso ? 'cursor-crosshair' : drag.current && dragged.current ? 'cursor-grabbing' : 'cursor-grab')}
+              className={cn('absolute inset-0 touch-none', lasso ? 'cursor-crosshair' : hoverDot !== null ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
               onPointerDown={onDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
@@ -385,98 +548,52 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
                 drag.current = null;
                 setLasso(null);
               }}
-              onClick={onBackgroundClick}
+              onPointerLeave={() => setHoverDot(null)}
+              onClick={onClick}
               onDoubleClick={(e) => {
+                if ((e.target as Element).tagName !== 'svg') return;
                 const p = local(e);
-                zoomAt(p.x, p.y, e.shiftKey ? 0.5 : 2);
-              }}
-              onClickCapture={(e) => {
-                if (dragged.current && (e.target as Element).tagName !== 'svg') e.stopPropagation();
+                zoomAt(p.x, p.y, e.shiftKey ? 0.5 : 2, true);
               }}
             >
-              {pts.map((d) => {
-                const x = sx(d.values.alphaearth_x!);
-                const y = sy(d.values.alphaearth_y!);
-                if (x < -10 || y < -10 || x > cw + 10 || y > height + 10) return null;
-                const own = sets.filter((s) => s.members.has(d.id));
-                const ring = picked.get(d.id);
-                const r = Math.min(5, (own.length ? 3.6 : 2.8) * Math.max(1, Math.sqrt(zoom) * 0.7));
+              {placed.map(({ s, x, y }) => {
+                const ring = typeMark(marks, s.t.label);
                 return (
-                  <g key={d.id}>
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r={r}
-                      fill={own.length ? own[0].color : fill(d)}
-                      opacity={sets.length && !own.length ? 0.3 : 0.95}
-                      stroke="var(--background)"
-                      strokeWidth={0.8}
-                      className="cursor-pointer"
-                      onClick={(e) => {
-                        if (dragged.current) return;
-                        onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], d.title ?? `Dataset ${d.id}`, e));
-                      }}
-                      onMouseMove={(e) => {
-                        if (drag.current) return;
-                        const t = d.values.alphaearth_type;
-                        setTip({
-                          ...localPoint(e, ref.current),
-                          content: (
-                            <>
-                              <div className="font-medium">
-                                #{d.id} {d.collection ?? d.title}
-                              </div>
-                              {color && <div>{labelOf(color, color.of(d)[0] ?? '–')}</div>}
-                              {own.map((s) => (
-                                <div key={s.selection.id} style={{ color: s.color }}>
-                                  In selection {s.selection.id}
-                                </div>
-                              ))}
-                              {t != null && <div className="text-muted-foreground">Type {String(t)}</div>}
-                              <div className="text-muted-foreground">Click to see it; {MOD}-click to pick it; {MOD}-drag to lasso many.</div>
-                            </>
-                          ),
-                        });
-                      }}
-                      onMouseLeave={() => setTip(null)}
-                    />
-                    {ring && <circle cx={x} cy={y} r={r + 3} fill="none" stroke={ring} strokeWidth={2} pointerEvents="none" />}
-                  </g>
+                  <text
+                    key={s.i}
+                    x={x}
+                    y={y}
+                    dy="0.35em"
+                    textAnchor="middle"
+                    className={cn('cursor-pointer font-semibold', s.i === hoverType || ring ? 'text-[13px]' : 'text-[10px]', !ring && 'fill-foreground')}
+                    fill={ring}
+                    style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseEnter={() => setHoverType(s.i)}
+                    onMouseMove={(e) => setTip({ ...localPoint(e, ref.current), content: <TypeTip t={s.t} gap={s.gap} whose={whose} datasets={s.datasets} /> })}
+                    onMouseLeave={() => {
+                      setHoverType(null);
+                      setTip(null);
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onType(s, e);
+                    }}
+                  >
+                    {parts(s.t.label).num}
+                  </text>
                 );
               })}
-              {placed.map(({ s, x, y }) => (
-                <text
-                  key={s.i}
-                  x={x}
-                  y={y}
-                  dy="0.35em"
-                  textAnchor="middle"
-                  className={cn('cursor-help fill-foreground font-semibold', s.i === hoverType ? 'text-[13px]' : 'text-[10px]')}
-                  style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}
-                  onMouseEnter={() => setHoverType(s.i)}
-                  onMouseMove={(e) => setTip({ ...localPoint(e, ref.current), content: <TypeTip t={s.t} gap={s.gap} whose={whose} /> })}
-                  onMouseLeave={() => {
-                    setHoverType(null);
-                    setTip(null);
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (s.box) setView(fit(s.box, 1.25));
-                  }}
-                >
-                  {parts(s.t.label).num}
-                </text>
-              ))}
               {lasso && lasso.length > 1 && (
                 <polygon points={lasso.map((p) => p.join(',')).join(' ')} fill="currentColor" fillOpacity={0.06} stroke="currentColor" strokeDasharray="3 2" className="text-foreground" pointerEvents="none" />
               )}
             </svg>
           )}
           <div className="absolute top-2 left-2 z-10 flex flex-col gap-1 rounded-md border bg-background/90 p-1 shadow-sm">
-            <ZoomButton label="Zoom in" onClick={() => zoomAt(PAD + W / 2, PAD + H / 2, 2)}>
+            <ZoomButton label="Zoom in" onClick={() => zoomAt(PAD + W / 2, PAD + H / 2, 2, true)}>
               <Plus className="size-4" />
             </ZoomButton>
-            <ZoomButton label="Zoom out" onClick={() => zoomAt(PAD + W / 2, PAD + H / 2, 0.5)}>
+            <ZoomButton label="Zoom out" onClick={() => zoomAt(PAD + W / 2, PAD + H / 2, 0.5, true)}>
               <Minus className="size-4" />
             </ZoomButton>
             <ZoomButton label="Whole space" onClick={() => setView(null)}>
@@ -485,11 +602,11 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
           </div>
           <div className="pointer-events-none absolute right-2 bottom-1.5 text-[10px] text-muted-foreground tabular-nums">Zoom {zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}×</div>
         </div>
-        <TypePanel ranked={ranked} whose={whose} height={side ? height : 260} hover={hoverType} onHover={setHoverType} onZoom={(box) => setView(fit(box, 1.25))} />
+        <TypePanel ranked={ranked} whose={whose} height={side ? height : 260} hover={hoverType} marks={marks} dark={dark} onHover={setHoverType} onType={onType} />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-2">
-          <span>World forest ({fmtCount(world.points)} points):</span>
+          <span>World forest ({fmtCount(N)} points):</span>
           <span>has an analogue</span>
           <span className="inline-block h-2.5 w-28 rounded-sm" style={{ background: `linear-gradient(to right, ${mix(0, dark)}, ${mix(1, dark)})` }} />
           <span>none in {whose}</span>
@@ -497,51 +614,60 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Near points look alike from space; the axes have no units. Scroll or double-click to zoom, drag to move. Hover a patch for its types and countries, click it for the closest Datasets. Numbers are AlphaEarth types. {MOD}-drag to lasso Datasets.
+        Near points look alike from space; the axes have no units. Scroll or double-click to zoom, drag to move. Hover a patch for its types and countries, click it for the closest Datasets. Numbers are AlphaEarth types: click to zoom, {MOD}-click to pick their Datasets. {MOD}-drag to lasso Datasets.
       </p>
       <Tip tip={tip} />
     </div>
   );
 }
 
-function TypePanel({
+const TypePanel = memo(function TypePanel({
   ranked,
   whose,
   height,
   hover,
+  marks,
+  dark,
   onHover,
-  onZoom,
+  onType,
 }: {
-  ranked: { i: number; t: AlphaEarthType; n: number; gap: number; box: readonly [number, number, number, number] | null }[];
+  ranked: TypeStat[];
   whose: string;
   height: number;
   hover: number | null;
+  marks: Mark[];
+  dark: boolean;
   onHover: (i: number | null) => void;
-  onZoom: (box: readonly [number, number, number, number]) => void;
+  onType: (s: TypeStat, e: React.MouseEvent) => void;
 }) {
-  const dark = useDark();
   const maxShare = Math.max(...ranked.map((s) => s.t.world_share), 0.001);
   return (
     <div className="flex min-w-0 flex-1 flex-col" style={{ height }}>
       <div className="mb-1 text-xs font-medium">AlphaEarth types, most uncovered forest first</div>
-      <div className="mb-1.5 text-[11px] text-muted-foreground">Bar: share of world forest; its solid part has no analogue in {whose}. Hover to light it up, click to zoom.</div>
+      <div className="mb-1.5 text-[11px] text-muted-foreground">
+        Bar: share of world forest; its solid part has no analogue in {whose}. Hover to light it up, click to zoom, {MOD}-click to pick its Datasets.
+      </div>
       <ul className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1" onMouseLeave={() => onHover(null)}>
         {ranked.map((s) => {
           const { num, name } = parts(s.t.label);
           const w = (s.t.world_share / maxShare) * 100;
+          const ring = typeMark(marks, s.t.label);
           return (
-            <li key={s.i}>
+            <li key={s.i} className="p-0.5">
               <button
                 type="button"
                 className={cn('w-full rounded px-1.5 py-1 text-left text-[11px] hover:bg-muted', hover === s.i && 'bg-muted')}
+                style={ring ? { boxShadow: `0 0 0 2px ${ring}` } : undefined}
                 onMouseEnter={() => onHover(s.i)}
-                onClick={() => s.box && onZoom(s.box)}
+                onClick={(e) => onType(s, e)}
                 title={s.t.label}
               >
                 <div className="flex items-baseline gap-1.5">
                   <span className="w-5 shrink-0 font-semibold tabular-nums">{num}</span>
                   <span className="truncate">{name}</span>
-                  <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{pct(s.gap)} gap</span>
+                  <span className="ml-auto shrink-0 tabular-nums text-muted-foreground" title="Datasets of this type · share of its forest without an analogue">
+                    {s.datasets} DS · {pct(s.gap)} gap
+                  </span>
                 </div>
                 <div className="mt-0.5 pl-6.5">
                   <div className="h-1.5 rounded-sm" style={{ width: `${w}%`, background: `linear-gradient(to right, ${mix(1, dark)} ${s.gap * 100}%, ${mix(0, dark)} ${s.gap * 100}%)` }} />
@@ -553,10 +679,10 @@ function TypePanel({
       </ul>
     </div>
   );
-}
+});
 
 /** What a k-means type is, read off the reference maps at its world forest points. */
-export function TypeTip({ t, gap, whose }: { t: AlphaEarthType; gap?: number; whose?: string }) {
+export function TypeTip({ t, gap, whose, datasets }: { t: AlphaEarthType; gap?: number; whose?: string; datasets?: number }) {
   const m = t.medians;
   const list = (xs: [string, number][]) => xs.filter(([, v]) => v >= 0.01).map(([k, v]) => `${k} ${pct(v)}`).join('; ');
   const med = [
@@ -572,11 +698,12 @@ export function TypeTip({ t, gap, whose }: { t: AlphaEarthType; gap?: number; wh
       <div>
         {pct(t.world_share)} of world forest{gap != null && whose ? `; ${pct(gap)} of it without an analogue in ${whose}` : ''}
       </div>
+      {datasets != null && <div>{datasets ? plural(datasets, 'Dataset') : 'No Dataset'} of the Catalog of this type</div>}
       <div>Median: {med.join(', ')}</div>
       {t.biomes.length > 0 && <div>Biomes: {list(t.biomes)}</div>}
       {t.regions.length > 0 && <div>Regions: {list(t.regions)}</div>}
       {t.countries.length > 0 && <div>Countries: {list(t.countries)}</div>}
-      <div className="text-muted-foreground">Click to zoom to it.</div>
+      <div className="text-muted-foreground">Click to zoom to it; {MOD}-click to pick its Datasets.</div>
     </>
   );
 }

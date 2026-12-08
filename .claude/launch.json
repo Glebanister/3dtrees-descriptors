@@ -1,0 +1,26 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "explore-api",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "explore/server.py",
+        "--data",
+        "data",
+        "--port",
+        "23310"
+      ],
+      "port": 23310
+    },
+    {
+      "name": "explore-site",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "export PATH=/opt/homebrew/opt/node@22/bin:$PATH; cd site && exec npx vite"
+      ],
+      "port": 23311
+    }
+  ]
+}

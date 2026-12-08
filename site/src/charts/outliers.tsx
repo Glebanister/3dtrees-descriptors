@@ -69,7 +69,8 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
                   <td>
                     <span className="flex gap-0.5">
                       {sets
-                        .filter((s) => s.members.has(o.dataset.id))
+                        // A dot says "in this selection"; a row this selection picked already has its ring.
+                        .filter((s) => s.members.has(o.dataset.id) && s.color !== ring)
                         .map((s) => (
                           <span key={s.selection.id} title={`In selection ${s.selection.id}`} className="inline-block size-2 rounded-full" style={{ background: s.color }} />
                         ))}

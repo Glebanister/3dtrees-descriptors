@@ -6,6 +6,11 @@ point cloud carrying every Method's tree instances. There are no Raster
 Products: the canopy height model, terrain model and voxel counts are computed
 from the points (`descriptors.grids`), and served to the extractors as if they
 were Raster Products.
+
+Production tables the packages lack (segment diagnostics and tile metrics,
+which stem density counts) can be added from a folder the 3dtrees CLI wrote:
+`3dtrees download <ids> --asset 'segment-diagnostics-*' --asset 'tile-metrics-*'
+-o <products>`, then `from_copc_package(directory, products=<products>)`.
 """
 
 from __future__ import annotations
@@ -22,9 +27,34 @@ METHOD_AVAILABLE = {"available", "verified_from_full_copc_unique_positive_labels
 DEFAULT_ATTRIBUTES = {"segmentanytree": "PredInstance_SAT", "forestmamba": "PredInstance_FM"}
 GRID_PRODUCTS = ("terrain-model", "canopy-height-model", "voxel-counts")
 CLOUD_KEY = "point-cloud-copc"
+TABLE_PRODUCTS = ("segment-diagnostics", "tile-metrics")
 
 
-def from_copc_package(directory: Path) -> DatasetInputs:
+def downloaded_tables(folder: Path | None) -> dict[str, tuple[ProductAsset, Path]]:
+    """The production tables the CLI downloaded for one Dataset, by asset key."""
+    if folder is None or not (folder / "item.json").exists():
+        return {}
+    item = json.loads((folder / "item.json").read_text())
+    found = {}
+    for path in folder.iterdir():
+        key = path.name.split(".", 1)[0]
+        a = item.get("assets", {}).get(key)
+        if path.name.endswith(".part") or not a or a.get("3dtrees:product_type") not in TABLE_PRODUCTS:
+            continue
+        found[key] = (
+            ProductAsset(
+                key=key,
+                product_type=a["3dtrees:product_type"],
+                method=a.get("3dtrees:method"),
+                delivery=None,
+                generation_id=a.get("3dtrees:generation"),
+            ),
+            path,
+        )
+    return found
+
+
+def from_copc_package(directory: Path, products: Path | None = None) -> DatasetInputs:
     meta = json.loads((directory / "metadata.json").read_text())
     copc = meta.get("copc") or {}
     cloud = directory / (copc.get("file_name") or f"{directory.name}.copc.laz")
@@ -76,6 +106,9 @@ def from_copc_package(directory: Path) -> DatasetInputs:
         "funding_count": len(meta.get("funding") or []),
     }
 
+    tables = downloaded_tables(products / directory.name if products else None)
+    assets.update({key: asset for key, (asset, _) in tables.items()})
+
     def grids() -> Grids:
         # Computed once, on first use; `inputs.cache["grids"]` then says how.
         if "grids" not in inputs.cache:
@@ -96,6 +129,8 @@ def from_copc_package(directory: Path) -> DatasetInputs:
     def opener(key: str) -> Path:
         if key == CLOUD_KEY:
             return cloud
+        if key in tables:
+            return tables[key][1]
         raise Pending(f"{key} is not in the package")
 
     epsg = meta.get("source_epsg")

@@ -111,6 +111,12 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     args.out.mkdir(parents=True, exist_ok=True)
+    # geos is shared: one core per worker (numpy would start a thread per core in
+    # every worker), lowest CPU priority, and no GPUs (they need notice to the group).
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ.setdefault(var, "1")
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
+    os.nice(19 - os.nice(0))
     version = code_version()
     wanted = set(args.ids.split(",")) if args.ids else None
     seen: set[str] = set()

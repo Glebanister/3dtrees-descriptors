@@ -28,6 +28,9 @@ the internal explore site and the marimo research kit. Read this file first, the
   Dataset, Method, Product are capitalised.
 - Bulk compute runs on geos (`ssh geos`; logins take ~40 s, so use long timeouts or run in the
   background). `/mnt/data` is nearly full: snapshots hold tables, never raw clouds.
+- geos is shared. Never use its GPUs without notifying the group first. Keep CPU jobs polite:
+  `package_runner` runs at nice 19 with one thread per worker; check `uptime` before raising `--workers`.
+- Ayushi's packages are read-only; every output goes under `/mnt/data/3dtrees/explore/`.
 - The NAS (`/mnt/gsdata`) needs `setup-nas` with the user's university password. Only the user
   runs it; if NAS reads fail with "Host is down", ask them.
 - Missing production files (segment diagnostics, rasters, overviews) come from the `3dtrees`

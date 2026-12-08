@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { geoEqualEarth, geoGraticule10, geoPath } from 'd3-geo';
-import { feature } from 'topojson-client';
-import type { Topology, GeometryCollection } from 'topojson-specification';
-import land110 from 'world-atlas/land-110m.json';
+import * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSource, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
+import type { Feature, FeatureCollection } from 'geojson';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { Hand, Maximize, Minus, Plus, SquareDashedMousePointer } from 'lucide-react';
 import type { Dataset } from '@/lib/types';
 import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
@@ -10,294 +10,294 @@ import { fmtCount } from '@/lib/format';
 import { LOCATION_LABEL, PLATFORM_LABEL } from '@/lib/meaning';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { choice, localPoint, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
-
-const topo = land110 as unknown as Topology<{ land: GeometryCollection }>;
-const land = feature(topo, topo.objects.land);
-const graticule = geoGraticule10();
-const MIN_K = 1;
-const MAX_K = 40;
+import { choice, localPoint, Tip, useWidth, type ChartProps, type Choice, type Mark, type TipState, MOD } from './common';
 
 type Mode = 'pan' | 'select';
-interface View {
-  k: number;
-  x: number;
-  y: number;
-}
+type Box = [number, number, number, number];
 
 const GREY = '#9ca3af';
+/** Free vector tiles (OpenStreetMap data); detail appears as you zoom in. */
+const STYLE = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
+const WORLD: [[number, number], [number, number]] = [
+  [-170, -58],
+  [190, 78],
+];
+
+const isDark = () => document.documentElement.classList.contains('dark');
+const inBox = (d: Dataset, [w, s, e, n]: Box) => d.lon != null && d.lat != null && d.lon >= w && d.lon <= e && d.lat >= s && d.lat <= n;
 
 /**
- * Located Datasets on a world map, coloured by `color`; selected Datasets get a ring in
- * their selection's colour, the rest fade. Approximate locations are hollow. Scroll or use the buttons to
- * zoom, drag to pan; a click opens a Dataset's card. ⌘-drag (or select mode) picks an area, ⌘-click a Dataset.
+ * Located Datasets on a tiled world map (MapLibre), coloured by `color`; selected Datasets get a ring in
+ * their selection's colour, the rest fade. Approximate locations are hollow. Scroll, pinch or use the
+ * buttons to zoom, drag to pan; a click opens a Dataset's card. ⌘-drag (or select mode) picks an area,
+ * ⌘-click a Dataset.
  */
 export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartProps & { color: Dim }) {
   const { openCard } = useExplore();
   const colorKeys = useMemo(() => categories(color, datasets), [color, datasets]);
-  const fill = (d: Dataset): string => {
-    const k = color.of(d)[0];
-    return k === undefined ? GREY : colorOf(color, k, colorKeys.indexOf(k));
-  };
-  const inSet = (d: Dataset) => sets.some((x) => x.members.has(d.id));
   const [ref, width] = useWidth<HTMLDivElement>();
+  const mapDiv = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
   const [mode, setMode] = useState<Mode>('pan');
-  const [view, setView] = useState<View>({ k: 1, x: 0, y: 0 });
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
-  const height = Math.round(width * 0.5);
+  const [zoom, setZoom] = useState(1);
+  const height = Math.max(240, Math.round(width * 0.5));
 
-  const projection = useMemo(
-    () => geoEqualEarth().fitExtent([[4, 4], [Math.max(10, width - 4), Math.max(10, height - 4)]], { type: 'Sphere' }),
-    [width, height],
-  );
-  const path = useMemo(() => geoPath(projection), [projection]);
-  const points = useMemo(
-    () =>
-      datasets
-        .filter((d) => d.lon !== null && d.lat !== null)
-        .map((d) => ({ d, p: projection([d.lon!, d.lat!]) }))
-        .filter((x): x is { d: Dataset; p: [number, number] } => !!x.p)
-        .sort((a, b) => Number(inSet(a.d)) - Number(inSet(b.d))),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [datasets, projection, sets],
-  );
+  const located = useMemo(() => datasets.filter((d) => d.lon !== null && d.lat !== null), [datasets]);
+  const byId = useMemo(() => new Map(located.map((d) => [d.id, d])), [located]);
 
-  /** Keep the map covering the frame. */
-  const clamp = (v: View): View => {
-    const k = Math.min(MAX_K, Math.max(MIN_K, v.k));
-    return { k, x: Math.min(0, Math.max(width - width * k, v.x)), y: Math.min(0, Math.max(height - height * k, v.y)) };
+  /** Dots as GeoJSON, with their look precomputed: the map only reads properties. */
+  const dots = useMemo((): FeatureCollection => {
+    const fill = (d: Dataset): string => {
+      const k = color.of(d)[0];
+      return k === undefined ? GREY : colorOf(color, k, colorKeys.indexOf(k));
+    };
+    return {
+      type: 'FeatureCollection',
+      features: located.map((d) => {
+        const set = sets.find((x) => x.members.has(d.id));
+        const approx = d.location_tier !== 'crs_verified_core';
+        const c = fill(d);
+        const dim = sets.length > 0 && !set;
+        return {
+          type: 'Feature',
+          id: d.id,
+          geometry: { type: 'Point', coordinates: [d.lon!, d.lat!] },
+          properties: {
+            id: d.id,
+            fill: c,
+            fo: approx ? 0 : dim ? 0.25 : 0.9,
+            r: set ? 4.6 : 3.6,
+            stroke: set ? set.color : c,
+            sw: set ? 2.2 : approx ? 1.4 : 0.6,
+            so: dim ? 0.35 : 1,
+            sort: set ? 1 : 0,
+          },
+        };
+      }),
+    };
+  }, [located, sets, color, colorKeys]);
+
+  const boxes = useMemo((): FeatureCollection => {
+    const features: Feature[] = [];
+    marks.forEach((mk: Mark) => {
+      if (mk.rule.type !== 'box') return;
+      for (const [w, s, e, n] of mk.rule.boxes)
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+          properties: { color: mk.color, w, s, e, n },
+        });
+    });
+    return { type: 'FeatureCollection', features };
+  }, [marks]);
+
+  // The latest props for the map's own event handlers, which are bound once.
+  const live = useRef({ dots, boxes, byId, sets, marks, datasets, onChoose, openCard, mode });
+  live.current = { dots, boxes, byId, sets, marks, datasets, onChoose, openCard, mode };
+
+  /** Sources and layers; added again whenever the style is swapped (light/dark). */
+  const addLayers = (map: maplibregl.Map) => {
+    if (map.getSource('dots')) return;
+    map.addSource('boxes', { type: 'geojson', data: live.current.boxes });
+    map.addSource('dots', { type: 'geojson', data: live.current.dots });
+    map.addLayer({ id: 'boxes-fill', type: 'fill', source: 'boxes', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.06 } });
+    map.addLayer({ id: 'boxes-line', type: 'line', source: 'boxes', paint: { 'line-color': ['get', 'color'], 'line-width': 2 } });
+    // A wide, nearly invisible edge: clicking it looks at (or ⌘ takes out) the area.
+    map.addLayer({ id: 'boxes-edge', type: 'line', source: 'boxes', paint: { 'line-color': '#000', 'line-opacity': 0.01, 'line-width': 12 } });
+    map.addLayer({
+      id: 'dots',
+      type: 'circle',
+      source: 'dots',
+      layout: { 'circle-sort-key': ['get', 'sort'] },
+      paint: {
+        'circle-radius': ['get', 'r'],
+        'circle-color': ['get', 'fill'],
+        'circle-opacity': ['get', 'fo'],
+        'circle-stroke-color': ['get', 'stroke'],
+        'circle-stroke-width': ['get', 'sw'],
+        'circle-stroke-opacity': ['get', 'so'],
+      },
+    });
   };
-  const zoomAt = (factor: number, cx = width / 2, cy = height / 2) =>
-    setView((v) => {
-      const k = Math.min(MAX_K, Math.max(MIN_K, v.k * factor));
-      const f = k / v.k;
-      return clamp({ k, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f });
+
+  // Create the map once.
+  useEffect(() => {
+    if (!mapDiv.current || mapRef.current) return;
+    const map = new maplibregl.Map({
+      container: mapDiv.current,
+      style: isDark() ? STYLE.dark : STYLE.light,
+      bounds: WORLD,
+      renderWorldCopies: false,
+      boxZoom: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      maxZoom: 16,
+      attributionControl: { compact: true },
+    });
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
+    mapRef.current = map;
+    const z0 = () => map.cameraForBounds(WORLD)?.zoom ?? map.getZoom();
+    map.on('style.load', () => addLayers(map));
+    map.on('zoomend', () => setZoom(2 ** (map.getZoom() - z0())));
+
+    const near = (e: MapMouseEvent, layer: string): MapGeoJSONFeature | undefined => {
+      if (!map.getLayer(layer)) return undefined;
+      const p = e.point;
+      return map.queryRenderedFeatures([[p.x - 3, p.y - 3], [p.x + 3, p.y + 3]], { layers: [layer] }).at(-1);
+    };
+
+    map.on('mousemove', (e: MapMouseEvent) => {
+      const f = near(e, 'dots');
+      const edge = !f && near(e, 'boxes-edge');
+      map.getCanvas().style.cursor = f || edge ? 'pointer' : live.current.mode === 'select' ? 'crosshair' : '';
+      const d = f && live.current.byId.get(f.properties.id as number);
+      if (!d) return setTip(null);
+      setTip({
+        ...localPoint(e.originalEvent, mapDiv.current),
+        content: (
+          <>
+            <div className="font-medium">
+              #{d.id} {d.collection ?? d.title}
+            </div>
+            <div className="text-muted-foreground">
+              {PLATFORM_LABEL[d.platform] ?? d.platform} · {d.acquisition_date?.slice(0, 4) ?? 'year ?'} · {LOCATION_LABEL[d.location_tier]} location
+            </div>
+            {live.current.sets
+              .filter((x) => x.members.has(d.id))
+              .map((x) => (
+                <div key={x.selection.id} style={{ color: x.color }}>
+                  In selection {x.selection.id}
+                </div>
+              ))}
+            <div className="text-muted-foreground">{`Click for the card; ${MOD}-click picks it, or takes it out.`}</div>
+          </>
+        ),
+      });
+    });
+    map.on('mouseout', () => setTip(null));
+
+    map.on('click', (e: MapMouseEvent) => {
+      const ev = e.originalEvent;
+      const { onChoose, openCard, datasets, marks } = live.current;
+      const f = near(e, 'dots');
+      if (f) {
+        const id = f.properties.id as number;
+        if (ev.metaKey || ev.ctrlKey) onChoose(choice({ type: 'ids', ids: [id] }, [id], `#${id}`, ev));
+        else openCard(id, { x: ev.clientX + 8, y: ev.clientY + 8 });
+        return;
+      }
+      const edge = near(e, 'boxes-edge');
+      if (edge) {
+        const { w, s, e: ea, n } = edge.properties as { w: number; s: number; e: number; n: number };
+        const b: Box = [w, s, ea, n];
+        onChoose(choice({ type: 'box', boxes: [b] }, datasets.filter((d) => inBox(d, b)).map((d) => d.id), 'Map area', ev));
+        return;
+      }
+      // A ⌘-click inside a picked area takes that area out.
+      if (!(ev.metaKey || ev.ctrlKey)) return;
+      const { lng, lat } = e.lngLat;
+      const inPicked = marks.some((mk) => mk.rule.type === 'box' && mk.rule.boxes.some(([w, s, ea, n]) => lng >= w && lng <= ea && lat >= s && lat <= n));
+      if (inPicked) onChoose({ ...choice({ type: 'box', boxes: [[lng, lat, lng, lat]] }, [], 'Map area', ev), select: true });
     });
 
-  // A native, non-passive wheel listener, so zooming does not also scroll the page.
-  const svgRef = useRef<SVGSVGElement>(null);
-  const zoomRef = useRef(zoomAt);
-  zoomRef.current = zoomAt;
-  useEffect(() => {
-    const el = svgRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
+    // Drawing a box: in select mode, or with ⌘/Ctrl/Shift held. It replaces the drag-to-pan.
+    map.on('mousedown', (e: MapMouseEvent) => {
+      const ev = e.originalEvent;
+      if (ev.button !== 0) return;
+      if (!(live.current.mode === 'select' || ev.metaKey || ev.ctrlKey || ev.shiftKey)) return;
       e.preventDefault();
-      const r = el.getBoundingClientRect();
-      zoomRef.current(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top);
+      const start = { x: e.point.x, y: e.point.y };
+      let cur = start;
+      setBox({ x0: start.x, y0: start.y, x1: start.x, y1: start.y });
+      const rect = () => map.getCanvas().getBoundingClientRect();
+      const move = (m: MouseEvent) => {
+        const r = rect();
+        cur = { x: Math.min(r.width, Math.max(0, m.clientX - r.left)), y: Math.min(r.height, Math.max(0, m.clientY - r.top)) };
+        setBox({ x0: start.x, y0: start.y, x1: cur.x, y1: cur.y });
+      };
+      const up = (u: MouseEvent) => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+        setBox(null);
+        if (Math.abs(cur.x - start.x) < 4 && Math.abs(cur.y - start.y) < 4) return; // a click: the click handler has it
+        const a = map.unproject([Math.min(start.x, cur.x), Math.max(start.y, cur.y)]);
+        const c = map.unproject([Math.max(start.x, cur.x), Math.min(start.y, cur.y)]);
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        const b: Box = [r2(Math.max(-180, a.lng)), r2(Math.max(-90, a.lat)), r2(Math.min(180, c.lng)), r2(Math.min(90, c.lat))];
+        const ids = live.current.datasets.filter((d) => inBox(d, b)).map((d) => d.id);
+        live.current.onChoose({ ...choice({ type: 'box', boxes: [b] }, ids, 'Map area', u), select: true } as Choice);
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    });
+
+    // Keep the canvas the size of its box.
+    const ro = new ResizeObserver(() => map.resize());
+    ro.observe(mapDiv.current);
+
+    // Follow the site's light/dark switch.
+    const mo = new MutationObserver(() => {
+      const want = isDark() ? STYLE.dark : STYLE.light;
+      if ((map as unknown as { _wantedStyle?: string })._wantedStyle === want) return;
+      (map as unknown as { _wantedStyle?: string })._wantedStyle = want;
+      map.setStyle(want);
+    });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+      map.remove();
+      mapRef.current = null;
     };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [width]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const finishBox = (e: React.MouseEvent) => {
-    if (!box) return;
-    const [xa, xb] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)];
-    const [ya, yb] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)];
-    setBox(null);
-    if (xb - xa < 4 && yb - ya < 4) {
-      // A ⌘-click, not a drag: inside a picked area it takes that area out.
-      const ll = projection.invert?.([(box.x1 - view.x) / view.k, (box.y1 - view.y) / view.k]);
-      if (!ll || !(e.metaKey || e.ctrlKey)) return;
-      const [lon, lat] = ll;
-      const inPicked = marks.some((mk) => mk.rule.type === 'box' && mk.rule.boxes.some(([w, so, ea, n]) => lon >= w && lon <= ea && lat >= so && lat <= n));
-      if (inPicked) onChoose({ ...choice({ type: 'box', boxes: [[lon, lat, lon, lat]] }, [], 'Map area', e), select: true });
-      return;
-    }
-    // The box in lon/lat: sample its edge back through the projection.
-    const lons: number[] = [];
-    const lats: number[] = [];
-    for (let i = 0; i <= 8; i++) {
-      for (const [sx, sy] of [
-        [xa + ((xb - xa) * i) / 8, ya],
-        [xa + ((xb - xa) * i) / 8, yb],
-        [xa, ya + ((yb - ya) * i) / 8],
-        [xb, ya + ((yb - ya) * i) / 8],
-      ]) {
-        const ll = projection.invert?.([(sx - view.x) / view.k, (sy - view.y) / view.k]);
-        if (ll && Number.isFinite(ll[0]) && Number.isFinite(ll[1])) {
-          lons.push(ll[0]);
-          lats.push(ll[1]);
-        }
-      }
-    }
-    if (!lons.length) return;
-    const r1 = (v: number) => Math.round(v * 100) / 100;
-    const b: [number, number, number, number] = [r1(Math.min(...lons)), r1(Math.min(...lats)), r1(Math.max(...lons)), r1(Math.max(...lats))];
-    const ids = datasets.filter((d) => d.lon != null && d.lat != null && d.lon >= b[0] && d.lon <= b[2] && d.lat >= b[1] && d.lat <= b[3]).map((d) => d.id);
-    // Drawing a box is itself a pick.
-    onChoose({ ...choice({ type: 'box', boxes: [b] }, ids, 'Map area', e), select: true });
-  };
-
-  const r = (base: number) => base / Math.sqrt(view.k);
+  useEffect(() => {
+    (mapRef.current?.getSource('dots') as GeoJSONSource | undefined)?.setData(dots);
+  }, [dots]);
+  useEffect(() => {
+    (mapRef.current?.getSource('boxes') as GeoJSONSource | undefined)?.setData(boxes);
+  }, [boxes]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map) map.getCanvas().style.cursor = mode === 'select' ? 'crosshair' : '';
+  }, [mode]);
 
   return (
-    <div
-      ref={ref}
-      className="relative select-none"
-      onMouseLeave={() => {
-        setTip(null);
-        setBox(null);
-        pan.current = null;
-      }}
-    >
-      <div className="absolute top-2 left-2 z-10 flex flex-col gap-1 rounded-md border bg-background/90 p-1 shadow-sm">
-        <MapButton label="Zoom in" onClick={() => zoomAt(2)}>
-          <Plus className="size-4" />
-        </MapButton>
-        <MapButton label="Zoom out" onClick={() => zoomAt(0.5)}>
-          <Minus className="size-4" />
-        </MapButton>
-        <MapButton label="Whole world" onClick={() => setView({ k: 1, x: 0, y: 0 })}>
-          <Maximize className="size-4" />
-        </MapButton>
-        <div className="my-0.5 border-t" />
-        <MapButton label="Drag to move the map" active={mode === 'pan'} onClick={() => setMode('pan')}>
-          <Hand className="size-4" />
-        </MapButton>
-        <MapButton label={`Drag to pick an area (or hold ${MOD})`} active={mode === 'select'} onClick={() => setMode('select')}>
-          <SquareDashedMousePointer className="size-4" />
-        </MapButton>
+    <div ref={ref} className="relative select-none">
+      <div className="relative overflow-hidden rounded-md border" style={{ height }} onMouseLeave={() => setTip(null)}>
+        {/* MapLibre makes its container position: relative, so size it by height, not inset. */}
+        <div ref={mapDiv} className="h-full w-full" />
+        <div className="absolute top-2 left-2 z-10 flex flex-col gap-1 rounded-md border bg-background/90 p-1 shadow-sm">
+          <MapButton label="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
+            <Plus className="size-4" />
+          </MapButton>
+          <MapButton label="Zoom out" onClick={() => mapRef.current?.zoomOut()}>
+            <Minus className="size-4" />
+          </MapButton>
+          <MapButton label="Whole world" onClick={() => mapRef.current?.fitBounds(WORLD)}>
+            <Maximize className="size-4" />
+          </MapButton>
+          <div className="my-0.5 border-t" />
+          <MapButton label="Drag to move the map" active={mode === 'pan'} onClick={() => setMode('pan')}>
+            <Hand className="size-4" />
+          </MapButton>
+          <MapButton label={`Drag to pick an area (or hold ${MOD})`} active={mode === 'select'} onClick={() => setMode('select')}>
+            <SquareDashedMousePointer className="size-4" />
+          </MapButton>
+        </div>
+        {box && (
+          <div
+            className="pointer-events-none absolute z-10 border border-dashed border-foreground bg-foreground/5"
+            style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
+          />
+        )}
+        <Tip tip={tip} />
       </div>
-      {width > 0 && (
-        <svg
-          width={width}
-          height={height}
-          role="img"
-          aria-label="World map of Dataset locations"
-          className={cn('rounded-md', mode === 'select' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing')}
-          ref={svgRef}
-          onMouseDown={(e) => {
-            const { x, y } = localPoint(e, ref.current);
-            if (mode === 'select' || e.shiftKey || e.metaKey || e.ctrlKey) setBox({ x0: x, y0: y, x1: x, y1: y });
-            else pan.current = { x, y, vx: view.x, vy: view.y };
-          }}
-          onMouseMove={(e) => {
-            const { x, y } = localPoint(e, ref.current);
-            if (box) setBox({ ...box, x1: x, y1: y });
-            else if (pan.current) {
-              const p = pan.current;
-              setView((v) => clamp({ ...v, x: p.vx + x - p.x, y: p.vy + y - p.y }));
-            }
-          }}
-          onMouseUp={(e) => {
-            pan.current = null;
-            finishBox(e);
-          }}
-        >
-          <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-            <path d={path({ type: 'Sphere' }) ?? ''} className="fill-muted/40 stroke-border" vectorEffect="non-scaling-stroke" />
-            <path d={path(graticule) ?? ''} className="fill-none stroke-border/60" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
-            <path d={path(land) ?? ''} className="fill-muted stroke-muted-foreground/30" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
-            {points.map(({ d, p }) => {
-              const set = sets.find((x) => x.members.has(d.id));
-              const approx = d.location_tier !== 'crs_verified_core';
-              const c = fill(d);
-              const dim = sets.length > 0 && !set;
-              return (
-                <circle
-                  key={d.id}
-                  cx={p[0]}
-                  cy={p[1]}
-                  r={r(set ? 4.2 : 3.2)}
-                  fill={approx ? 'transparent' : c}
-                  fillOpacity={dim ? 0.25 : 0.9}
-                  stroke={set ? set.color : c}
-                  strokeWidth={set ? 2.2 : approx ? 1.3 : 0.5}
-                  strokeOpacity={dim ? 0.35 : 1}
-                  vectorEffect="non-scaling-stroke"
-                  className="cursor-pointer"
-                  onMouseDown={(e) => ((mode === 'pan' && !e.shiftKey) || e.metaKey || e.ctrlKey) && e.stopPropagation()}
-                  onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey) onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], `#${d.id}`, e));
-                    else openCard(d.id, { x: e.clientX + 8, y: e.clientY + 8 });
-                  }}
-                  onMouseMove={(e) =>
-                    !box &&
-                    setTip({
-                      ...localPoint(e, ref.current),
-                      content: (
-                        <>
-                          <div className="font-medium">
-                            #{d.id} {d.collection ?? d.title}
-                          </div>
-                          <div className="text-muted-foreground">
-                            {PLATFORM_LABEL[d.platform] ?? d.platform} · {d.acquisition_date?.slice(0, 4) ?? 'year ?'} ·{' '}
-                            {LOCATION_LABEL[d.location_tier]} location
-                          </div>
-                          {sets
-                            .filter((x) => x.members.has(d.id))
-                            .map((x) => (
-                              <div key={x.selection.id} style={{ color: x.color }}>
-                                In selection {x.selection.id}
-                              </div>
-                            ))}
-                          <div className="text-muted-foreground">{`Click for the card; ${MOD}-click picks it, or takes it out.`}</div>
-                        </>
-                      ),
-                    })
-                  }
-                />
-              );
-            })}
-            {marks.flatMap((mk, mi) =>
-              mk.rule.type === 'box'
-                ? mk.rule.boxes.map(([w, so, e, n], bi) => {
-                    // The lon/lat box, traced along its edges through the projection.
-                    const ring: [number, number][] = [];
-                    for (let i = 0; i <= 16; i++) ring.push([w + ((e - w) * i) / 16, n]);
-                    for (let i = 0; i <= 16; i++) ring.push([e, n - ((n - so) * i) / 16]);
-                    for (let i = 0; i <= 16; i++) ring.push([e - ((e - w) * i) / 16, so]);
-                    for (let i = 0; i <= 16; i++) ring.push([w, so + ((n - so) * i) / 16]);
-                    const pts = ring.map((p) => projection(p)).filter((p): p is [number, number] => !!p);
-                    return (
-                      <g key={`${mi}-${bi}`}>
-                        <polygon
-                          points={pts.map((p) => p.join(',')).join(' ')}
-                          fill={mk.color}
-                          fillOpacity={0.06}
-                          stroke={mk.color}
-                          strokeWidth={2}
-                          vectorEffect="non-scaling-stroke"
-                          pointerEvents="none"
-                        />
-                        {/* A wide invisible edge: clicking it takes the area out of the pick. */}
-                        <polygon
-                          points={pts.map((p) => p.join(',')).join(' ')}
-                          fill="none"
-                          stroke="transparent"
-                          strokeWidth={12}
-                          vectorEffect="non-scaling-stroke"
-                          pointerEvents="stroke"
-                          className="cursor-pointer"
-                          onMouseDown={(ev) => ev.stopPropagation()}
-                          onClick={(ev) => onChoose(choice({ type: 'box', boxes: [[w, so, e, n]] }, datasets.filter((d) => d.lon != null && d.lat != null && d.lon >= w && d.lon <= e && d.lat >= so && d.lat <= n).map((d) => d.id), 'Map area', ev))}
-                        >
-                          <title>{`Click the edge to see this area's Datasets; ${MOD}-click to take it out`}</title>
-                        </polygon>
-                      </g>
-                    );
-                  })
-                : [],
-            )}
-          </g>
-          {box && (
-            <rect
-              x={Math.min(box.x0, box.x1)}
-              y={Math.min(box.y0, box.y1)}
-              width={Math.abs(box.x1 - box.x0)}
-              height={Math.abs(box.y1 - box.y0)}
-              fill="var(--foreground)"
-              fillOpacity={0.06}
-              stroke="var(--foreground)"
-              strokeDasharray="4 3"
-            />
-          )}
-        </svg>
-      )}
-      <Tip tip={tip} />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {colorKeys.map((k, i) => (
@@ -318,7 +318,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          {fmtCount(points.length)} located. Scroll to zoom, drag to move, {MOD}-drag to pick an area. Zoom {view.k.toFixed(1)}×.
+          {fmtCount(located.length)} located. Scroll to zoom, drag to move, {MOD}-drag to pick an area. Zoom {zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}×.
         </p>
       </div>
     </div>

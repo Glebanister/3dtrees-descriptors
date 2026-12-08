@@ -9,6 +9,8 @@ const apiPort = process.env.EXPLORE_API_PORT ?? '23310';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
+  // MapLibre loads its worker from a file beside itself, which pre-bundling would break.
+  optimizeDeps: { exclude: ['maplibre-gl'] },
   server: {
     port: Number(process.env.EXPLORE_SITE_PORT ?? 23311),
     strictPort: true,

@@ -241,7 +241,7 @@ export const PRESETS: Preset[] = [
     example:
       'If tropical moist broadleaf forest is 40% of the world’s forest but 3% of our Datasets (×0.08), a model trained on the Catalog has barely seen the forest type that holds most of the world’s trees. World forest = Hansen tree cover 2000 ≥ 30%, sampled by area.',
     try: ['Count by area: do the big drone scans fill the gaps?', 'Select verified locations only: does the picture hold?'],
-    hot: 2,
+    hot: 4,
     spec: { kind: 'world', variable: 'ref:biome', measure: 'count', top: 16 },
   },
   {
@@ -267,7 +267,7 @@ export const PRESETS: Preset[] = [
     title: 'Which parts of the world are missing?',
     howToRead: 'World regions (LSIB): their share of the world’s forest against ours.',
     example: 'Regions with a long bar to the left, or “none” in the ratio column, are forests we have barely or never scanned.',
-    hot: 6,
+    hot: 3,
     spec: { kind: 'world', variable: 'ref:region', measure: 'count', top: 16 },
   },
   {
@@ -277,7 +277,7 @@ export const PRESETS: Preset[] = [
     howToRead: 'Biome and canopy-height pairs ranked by how much more of the world’s forest they hold than of our Datasets.',
     example: 'The top row is the largest piece of the world’s forest we under-sample. “0%” in red means we have no Dataset there at all.',
     try: ['Rank against a selection, e.g. ULS only.', 'Pair the biome with temperature or elevation instead.'],
-    hot: 4,
+    hot: 5,
     spec: { kind: 'gaps', rows: 'ref:biome', cols: 'ref:canopy_height', measure: 'count', limit: 25 },
   },
   {
@@ -288,7 +288,7 @@ export const PRESETS: Preset[] = [
     example:
       'A plot whose LiDAR says 35 m while the map says 2 m at its coordinates is probably not there: a wrong CRS, swapped coordinates or an approximate location. The flag needs both 10 m and a factor 2 of difference. Small plots in a patchy landscape can disagree honestly.',
     try: ['Colour by location quality: are the disagreeing ones mostly approximate?'],
-    hot: 5,
+    hot: 6,
     spec: { kind: 'scatter', x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true },
   },
   {
@@ -320,7 +320,7 @@ export const PRESETS: Preset[] = [
     title: 'Which kinds of forest, as seen from space, do we miss?',
     howToRead: 'Per AlphaEarth forest type (k-means on world forest embeddings): how much rarer (bar to the left) or more common (to the right) it is among our Datasets than in the world’s forest.',
     example: 'Types with a world share but no Datasets are forest the Catalog has never scanned, whatever their biome label says.',
-    hot: 3,
+    hot: 2,
     spec: { kind: 'world', variable: 'ref:alphaearth_type', measure: 'count', top: 40 },
   },
   {

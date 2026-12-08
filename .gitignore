@@ -7,3 +7,4 @@ __pycache__/
 # Snapshots and views hold Catalog data: never commit them
 data/
 *.egg-info/
+*.tsbuildinfo

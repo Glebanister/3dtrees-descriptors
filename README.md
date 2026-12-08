@@ -20,6 +20,18 @@ python3 explore/server.py --data data --port 23310
 cd site && npm install && npx vite        # http://localhost:23311, proxies /api to 23310
 ```
 
+## Launch on geos
+
+```bash
+deploy/geos.sh             # build the site, copy code + site + new snapshots, restart the server
+deploy/geos.sh --no-data   # code and site only
+```
+
+The server runs in the tmux session `explore` on geos, at http://10.9.7.15:23310 (university
+network or VPN; or `ssh -L 23310:127.0.0.1:23310 geos` and http://localhost:23310). Logs go to
+`/mnt/data/3dtrees/explore/server.log`, shared views to `/mnt/data/3dtrees/explore/views`.
+Stop it with `ssh geos tmux kill-session -t explore`. `EXPLORE_PORT`, `EXPLORE_HOST` override the defaults.
+
 ## Build a snapshot on geos
 
 ```bash

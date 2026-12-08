@@ -63,7 +63,25 @@ export function HomePage() {
       const os = shares.get(k) ?? 0;
       if (!best || ws - os > best[1] - best[2]) best = [k, ws, os];
     }
-    return best && { bin: best[0].replace(/ \| /g, ', '), world: share(best[1]), ours: share(best[2]) };
+    return (
+      best && {
+        bin: best[0].replace(/ \| /g, ', '),
+        world: share(best[1]),
+        ours: share(best[2]),
+      }
+    );
+  };
+  /** The bin with the largest share of ours minus the world's: what we over-sample. */
+  const worldOver = (vars: string[]) => {
+    if (!world) return null;
+    const w = worldShares(world, vars);
+    const { shares } = ourShares(all, vars, () => 1);
+    let best: [string, number, number] | null = null;
+    for (const [k, os] of shares) {
+      const ws = w.get(k) ?? 0;
+      if (!best || os - ws > best[2] - best[1]) best = [k, ws, os];
+    }
+    return best && { bin: best[0], world: share(best[1]), ours: share(best[2]) };
   };
   const gapLine = (vars: string[], fallback: string) => {
     const g = worldGap(vars);
@@ -82,21 +100,40 @@ export function HomePage() {
     const w = worldShares(world, ['alphaearth_type']);
     const { shares } = ourShares(all, ['alphaearth_type'], () => 1);
     const none = [...w].filter(([k]) => !shares.get(k));
-    return { n: none.length, of: w.size, world: none.reduce((a, [, x]) => a + x, 0) };
+    // The two types we scan most: how much of ours, how much of the world.
+    const top = [...shares].sort((a, b) => b[1] - a[1]).slice(0, 2);
+    return {
+      n: none.length,
+      of: w.size,
+      world: none.reduce((a, [, x]) => a + x, 0),
+      topOurs: top.reduce((a, [, x]) => a + x, 0),
+      topWorld: top.reduce((a, [k]) => a + (w.get(k) ?? 0), 0),
+    };
   })();
   const covered = world?.alphaearth?.world_covered_share;
 
   /** A headline per featured example: what you would learn first. Computed from the data, so it follows the snapshot. */
   const HEADLINE: Record<string, string> = {
-    'coverage-map': covered != null ? `Only ${share(covered)} of the world’s forest looks like any Dataset of ours from space` : 'Coverage from space',
+    'coverage-map':
+      covered != null
+        ? `Only ${share(covered)} of the world’s forest looks like any Dataset of ours from space`
+        : 'Coverage from space',
     'world-alphaearth-type': missingTypes
-      ? `${missingTypes.n} of ${missingTypes.of} forest types, ${share(missingTypes.world)} of the world’s forest, have no Dataset`
+      ? `2 of ${missingTypes.of} forest types hold ${share(missingTypes.topOurs)} of our Datasets but ${share(missingTypes.topWorld)} of the world’s forest; ${missingTypes.n} types (${share(missingTypes.world)}) have none`
       : 'Forest types from space',
-    'world-region': gapLine(['region'], 'Regions vs world forest'),
+    'world-region': (() => {
+      const o = worldOver(['region']);
+      const g = worldGap(['region']);
+      return o && g
+        ? `${o.bin}: ${o.ours} of ours, ${o.world} of the world’s forest. ${g.bin}: ${g.ours} vs ${g.world}`
+        : 'Regions vs world forest';
+    })(),
     'world-biome': gapLine(['biome'], 'Biomes vs world forest'),
     'world-climate': gapLine(['temp_mean_c'], 'Climate vs world forest').replace(/^([^:]+):/, '$1 °C:'),
     'gaps-biome-height': gapLine(['biome', 'canopy_height'], 'Largest gaps').replace(/, ([^,]+): /, ', $1 m tall: '),
-    'location-check': checked ? `${fmtCount(suspect)} of ${fmtCount(checked)} Datasets disagree with the map` : 'LiDAR vs map',
+    'location-check': checked
+      ? `${fmtCount(suspect)} Datasets (${pct(suspect, checked)}) disagree with the canopy height map at their location`
+      : 'LiDAR vs map',
     'method-agreement': f1.length
       ? `Median F1 ${f1[f1.length >> 1].toFixed(2)}; ${pct(f1.filter((v) => v < 0.5).length, f1.length)} below 0.5`
       : 'Method agreement',
@@ -123,7 +160,8 @@ export function HomePage() {
           <span>
             Your last session here had{' '}
             {[
-              lastSession.selections.length && `${lastSession.selections.length} selection${lastSession.selections.length > 1 ? 's' : ''}`,
+              lastSession.selections.length &&
+                `${lastSession.selections.length} selection${lastSession.selections.length > 1 ? 's' : ''}`,
               lastSession.mine.length && `${lastSession.mine.length} dashboard View${lastSession.mine.length > 1 ? 's' : ''}`,
               Object.keys(lastSession.specs).length && 'changed examples',
             ]
@@ -131,7 +169,10 @@ export function HomePage() {
               .join(', ') || 'other data'}
             .
           </span>
-          <button onClick={() => restore(lastSession)} className="rounded-md border bg-background px-2 py-1 text-xs font-medium hover:bg-muted">
+          <button
+            onClick={() => restore(lastSession)}
+            className="rounded-md border bg-background px-2 py-1 text-xs font-medium hover:bg-muted"
+          >
             Continue where you left off
           </button>
         </div>
@@ -144,39 +185,43 @@ export function HomePage() {
         </p>
       </section>
 
-      <section className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
-        {hot.map((p) => {
-          const Icon = KIND_ICON[p.spec.kind];
-          return (
-            <Link
-              key={p.id}
-              to={`/view/${encodeURIComponent(`p:${p.id}`)}`}
-              className="flex flex-col gap-1.5 rounded-xl border bg-card p-5 transition hover:border-foreground/30 hover:shadow-sm"
-            >
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Icon className="size-3.5" /> {KIND_LABEL[p.spec.kind]} example
-              </div>
-              <div className="text-sm font-medium">{p.title}</div>
-              <div className="text-lg font-semibold leading-snug tabular-nums">{HEADLINE[p.id]}</div>
-              <div className="text-sm text-muted-foreground">{p.howToRead}</div>
-              <div className="mt-auto pt-2 text-sm">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  Open and play <ArrowRight className="size-3.5" />
-                </span>
-              </div>
-            </Link>
-          );
-        })}
-        <button
-          onClick={surprise}
-          className="flex flex-col items-start gap-1.5 rounded-xl border bg-card p-5 text-left transition hover:border-foreground/30 hover:shadow-sm"
-        >
-          <div className="text-sm font-medium text-muted-foreground">Not sure where to start?</div>
-          <div className="inline-flex items-center gap-2 text-2xl font-semibold">
-            <Shuffle className="size-5" /> Surprise me
-          </div>
-          <div className="text-sm text-muted-foreground">Opens an odd or a random Dataset.</div>
-        </button>
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Main findings</h2>
+        <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          {hot.map((p, i) => {
+            const Icon = KIND_ICON[p.spec.kind];
+            return (
+              <Link
+                key={p.id}
+                to={`/view/${encodeURIComponent(`p:${p.id}`)}`}
+                className="flex flex-col gap-1.5 rounded-xl border bg-card p-5 transition hover:border-foreground/30 hover:shadow-sm"
+              >
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="font-semibold text-foreground tabular-nums">{i + 1}</span>
+                  <Icon className="ml-1 size-3.5" /> {KIND_LABEL[p.spec.kind]}
+                </div>
+                <div className="text-sm font-medium">{p.title}</div>
+                <div className="text-lg font-semibold leading-snug tabular-nums">{HEADLINE[p.id]}</div>
+                <div className="text-sm text-muted-foreground">{p.howToRead}</div>
+                <div className="mt-auto pt-2 text-sm">
+                  <span className="inline-flex items-center gap-1 font-medium">
+                    Open and play <ArrowRight className="size-3.5" />
+                  </span>
+                </div>
+              </Link>
+            );
+          })}
+          <button
+            onClick={surprise}
+            className="flex flex-col items-start gap-1.5 rounded-xl border bg-card p-5 text-left transition hover:border-foreground/30 hover:shadow-sm"
+          >
+            <div className="text-sm font-medium text-muted-foreground">Not sure where to start?</div>
+            <div className="inline-flex items-center gap-2 text-2xl font-semibold">
+              <Shuffle className="size-5" /> Surprise me
+            </div>
+            <div className="text-sm text-muted-foreground">Opens an odd or a random Dataset.</div>
+          </button>
+        </div>
       </section>
 
       <AddView />
@@ -187,13 +232,17 @@ export function HomePage() {
           <ol className="list-decimal space-y-1.5 pl-5 text-sm">
             <li>Pick an example (here or on the left) and write down a guess first, e.g. “most ULS data is from Europe”.</li>
             <li>
-              Click a bar, cell, range or map area to see its Datasets. {MOD}-click it to pick it for{' '}
-              <strong>selection A</strong>; {MOD}-clicks in other charts narrow it. Start B and C on the right to compare
-              groups: every chart shows all three in their colours.
+              Click a bar, cell, range or map area to see its Datasets. {MOD}
+              -click it to pick it for <strong>selection A</strong>; {MOD}
+              -clicks in other charts narrow it. Start B and C on the right to compare groups: every chart shows all three in
+              their colours.
             </li>
             <li>
-              Change any setting, add Views to <Link to="/dashboard" className="link">the dashboard</Link> or build new ones there, and
-              continue in a marimo notebook when the site runs out.
+              Change any setting, add Views to{' '}
+              <Link to="/dashboard" className="link">
+                the dashboard
+              </Link>{' '}
+              or build new ones there, and continue in a marimo notebook when the site runs out.
             </li>
             <li>
               When you find something, press <strong>Share</strong> and send the link with one sentence. The link opens the same
@@ -209,9 +258,9 @@ export function HomePage() {
           </p>
           <p className="text-muted-foreground">
             Metadata and the COPC header (platform, location, year, Methods), descriptors computed on geos (footprint, density,
-            canopy, terrain, data holes, trees and Method agreement), world reference maps at each location (biome,
-            climate, canopy height, elevation) and AlphaEarth satellite embeddings (how the forest looks from space),
-            compared with a sample of 100,000 points of the world’s forest.
+            canopy, terrain, data holes, trees and Method agreement), world reference maps at each location (biome, climate,
+            canopy height, elevation) and AlphaEarth satellite embeddings (how the forest looks from space), compared with a
+            sample of 100,000 points of the world’s forest.
           </p>
           <h3 className="pt-1 font-medium">Coming</h3>
           <ul className="space-y-1 text-muted-foreground">

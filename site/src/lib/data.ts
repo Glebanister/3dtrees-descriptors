@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Dataset, SnapshotData, SnapshotList } from './types';
+import type { Dataset, SnapshotData, SnapshotList, WorldTable } from './types';
 
 async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url);
@@ -17,6 +17,21 @@ export function useSnapshot(id: string | null | undefined) {
     enabled: !!id,
     staleTime: Infinity, // snapshots are frozen
     queryFn: () => getJson<SnapshotData>(`/api/snapshots/${id}/datasets.json`),
+  });
+}
+
+/** The world forest sample of a snapshot; null for snapshots built without references. */
+export function useWorld(id: string | null | undefined) {
+  return useQuery({
+    queryKey: ['world', id],
+    enabled: !!id,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const r = await fetch(`/api/snapshots/${id}/world.json`);
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`world.json: ${r.status}`);
+      return (await r.json()) as WorldTable;
+    },
   });
 }
 

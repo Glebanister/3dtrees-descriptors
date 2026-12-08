@@ -2,7 +2,7 @@
 // fields (biome, country, ...), and every descriptor cut into value bins. One place, so
 // every chart, control, selection rule and notebook names and orders them the same way.
 
-import type { Dataset, DescriptorDef } from './types';
+import type { Dataset, DescriptorDef, WorldTable } from './types';
 import {
   LOCATION_LABEL,
   METHOD_COMBO_COLOR,
@@ -151,6 +151,16 @@ const BASE: Record<string, Base> = {
     labels: { A: 'Grade A', C: 'Grade C', none: 'Not audited' },
     colors: AUDIT_COLOR,
   },
+  location_check: {
+    label: 'Location check (LiDAR vs map height)',
+    group: 'World references',
+    of: (d) => one(d.reference?.location_check),
+    missing: 'not checked (no location, or no canopy height)',
+    order: ['ok', 'suspect'],
+    labels: { ok: 'Heights agree', suspect: 'Heights disagree' },
+    colors: { ok: '#009E73', suspect: '#D55E00' },
+    help: 'LiDAR canopy height p95 vs the ETH canopy height map at the same place. They disagree when they differ by more than 10 m and a factor 2: the location may be wrong, or the scan has stray points.',
+  },
   tag: {
     label: 'Audit tag',
     group: 'Methods and audit',
@@ -211,10 +221,39 @@ function makeBinDim(desc: DescriptorDef, all: Dataset[]): Dim | null {
 let BINS: Record<string, Dim> = {};
 let BIN_ORDER: string[] = [];
 
-/** Build the descriptor bins for a snapshot. Called when a snapshot loads. */
-export function setupDims(all: Dataset[], descriptors: DescriptorDef[]) {
+/** Prefix of dims read from world reference maps: `ref:<variable>`. */
+export const REF = 'ref:';
+
+function makeRefDims(world: WorldTable | null | undefined) {
+  if (!world) return;
+  for (const v of world.variables) {
+    const key = `${REF}${v.id}`;
+    const n = v.order.length;
+    BINS[key] = {
+      key,
+      label: `${v.label} (map)`,
+      group: 'World references',
+      of: (d) => one(d.reference?.bins?.[v.id]),
+      missing: 'without map values (no location, or not sampled)',
+      order: v.order,
+      labels: v.unit ? Object.fromEntries(v.order.map((k) => [k, `${k} ${v.unit}`])) : undefined,
+      colors: v.numeric ? Object.fromEntries(v.order.map((k, i) => [k, SEQUENTIAL[Math.round((i * (SEQUENTIAL.length - 1)) / Math.max(1, n - 1))]])) : undefined,
+      sequential: v.numeric,
+      many: !v.numeric && n > 12,
+      help: `${v.label} from ${v.reference}, read at each Dataset's footprint.${(() => {
+        const src = v.source ? world.sources?.[v.source] : undefined;
+        return src ? ` Source: ${src.citation}${src.doi ? ` doi:${src.doi}` : ''} (${src.licence}).` : '';
+      })()}`,
+    };
+    BIN_ORDER.push(key);
+  }
+}
+
+/** Build the descriptor bins and reference dims for a snapshot. Called when a snapshot loads. */
+export function setupDims(all: Dataset[], descriptors: DescriptorDef[], world?: WorldTable | null) {
   BINS = {};
   BIN_ORDER = [];
+  makeRefDims(world);
   for (const desc of descriptors) {
     if (desc.id === 'acquisition_year') continue;
     const dim = makeBinDim(desc, all);

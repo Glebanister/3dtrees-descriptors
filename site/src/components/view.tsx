@@ -11,7 +11,12 @@ import { Matrix } from '@/charts/matrix';
 import { OutlierTable } from '@/charts/outliers';
 import { StackedBars } from '@/charts/stacked-bars';
 import { WorldMap } from '@/charts/world-map';
-import { categories, colorOf, dimGroups, getDim, labelOf, type DimKey } from '@/lib/dims';
+import { WorldCompare } from '@/charts/world-compare';
+import { GapsTable, type GapRow } from '@/charts/gaps';
+import { Scatter } from '@/charts/scatter';
+import { jsd, ourShares, refVar, viewSources, worldShares, type Shares } from '@/lib/world';
+import type { SourceRecord } from '@/lib/types';
+import { categories, colorOf, dimGroups, getDim, labelOf, REF, type DimKey } from '@/lib/dims';
 import { download, REPO, slug, toMarimo } from '@/lib/export';
 import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, plural } from '@/lib/format';
@@ -66,7 +71,7 @@ export function useViewInfo(viewKey: string) {
 
 /** One View: a chart spec drawn over the whole Catalog with the selections on top. */
 export function View({ viewKey, full, startOpen }: ViewProps) {
-  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, inspect, setInspect } = useExplore();
+  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, inspect, setInspect, world } = useExplore();
   const info = useViewInfo(viewKey);
   const { spec, title, mine, example } = info;
   const [open, setOpen] = useState(!!full || !!startOpen);
@@ -82,10 +87,11 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
   const marks: Mark[] = shown.flatMap((e) =>
     e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color, selection: e.selection.id })),
   );
-  // A table must not filter itself by its own picks, or a ⌘-click would drop rows under the cursor.
+  // A chart must not filter itself by its own picks: a table would drop rows under the cursor, and a
+  // world comparison would show a selection that is 100% the picked bin.
   const scopeSets = useMemo(
     () =>
-      spec.kind === 'outliers'
+      spec.kind === 'outliers' || spec.kind === 'world' || spec.kind === 'gaps'
         ? shown
             .map((e) => evaluate({ ...e.selection, steps: e.selection.steps.filter((st) => st.view !== viewKey) }, all))
             .filter((e) => e.members.size > 0)
@@ -171,6 +177,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
       )}
       {body.chart}
       <CoverageLine coverage={body.coverage} perSet={body.perSet} />
+      <Sources sources={viewSources(spec, world, descriptors)} />
       <MarimoDialog open={marimo} onOpenChange={setMarimo} title={title} spec={spec} viewKey={viewKey} />
     </section>
   );
@@ -345,6 +352,51 @@ function CoverageLine({ coverage: { shown, total, missing, note }, perSet }: { c
   );
 }
 
+/** Where the reference maps behind a View come from: names in one line, full citations on demand. */
+function Sources({ sources }: { sources: SourceRecord[] }) {
+  if (!sources.length) return null;
+  return (
+    <details className="group mt-1.5 text-xs text-muted-foreground">
+      <summary className="cursor-pointer list-none hover:text-foreground">
+        <span className="font-medium">Sources:</span> {sources.map((s) => s.name).join(' · ')}{' '}
+        <span className="underline group-open:hidden">cite</span>
+      </summary>
+      <ol className="mt-1.5 list-decimal space-y-1.5 pl-5 leading-snug">
+        {sources.map((s) => (
+          <li key={s.name}>
+            <span className="text-foreground">{s.citation}</span>{' '}
+            {s.doi ? (
+              <a href={`https://doi.org/${s.doi}`} target="_blank" rel="noreferrer" className="underline hover:text-foreground">
+                doi:{s.doi}
+              </a>
+            ) : (
+              <a href={s.url} target="_blank" rel="noreferrer" className="underline hover:text-foreground">
+                {s.url.replace(/^https?:\/\//, '')}
+              </a>
+            )}
+            <div>
+              Licence: {s.licence}
+              {s.asset && (
+                <>
+                  {' '}· Earth Engine asset <code className="rounded bg-muted px-1 break-all">{s.asset}</code>
+                </>
+              )}
+              {s.doi && (
+                <>
+                  {' '}·{' '}
+                  <a href={s.url} target="_blank" rel="noreferrer" className="underline hover:text-foreground">
+                    data page
+                  </a>
+                </>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 /** Why Datasets lack a usable value for one descriptor, from the snapshot's status notes. */
 function missingReasons(ds: Dataset[], descriptor: string, log: boolean): [string, number][] {
   const counts = new Map<string, number>();
@@ -377,6 +429,7 @@ function useViewBody(
   focus?: Rule,
   scopeSets: Evaluated[] = sets,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
+  const { world } = useExplore();
   // Kept in the spec, so the address carries it like any other setting.
   const outlierScope = spec.kind === 'outliers' ? (spec.scope ?? 'sets') : 'sets';
   const setOutlierScope = (scope: 'sets' | 'all') => spec.kind === 'outliers' && onSpec({ ...spec, scope });
@@ -561,7 +614,144 @@ function useViewBody(
         ) : null,
       };
     }
+    case 'world': {
+      const v = refVar(spec.variable);
+      if (!world || !v || !world.codes[v]) return noWorld(total, !world);
+      const dim = getDim(spec.variable);
+      const weight = spec.measure === 'area' ? area : one;
+      const ws = worldShares(world, [v]);
+      const cat = ourShares(all, [v], weight);
+      const setShares: Record<string, Shares> = {};
+      for (const s of scopeSets) setShares[s.selection.id] = ourShares(all.filter((d) => s.members.has(d.id)), [v], weight).shares;
+      const order = (dim.order ?? []).filter((k) => ws.has(k) || cat.shares.has(k));
+      const numeric = world.variables.find((x) => x.id === v)?.numeric;
+      const big = (k: string) => Math.max(ws.get(k) ?? 0, cat.shares.get(k) ?? 0);
+      const keep = new Set(numeric ? order : [...order].sort((a, b) => big(b) - big(a)).slice(0, spec.top));
+      const keys = order.filter((k) => keep.has(k));
+      const fmtJ = (j: number | null) => (j == null ? '–' : j.toFixed(2));
+      return {
+        chart: (
+          <>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Divergence from the world forest (JSD, 0 = same spread, 1 = no overlap): Catalog <span className="font-medium text-foreground">{fmtJ(jsd(ws, cat.shares))}</span>
+              {scopeSets.map((s) => (
+                <span key={s.selection.id} style={{ color: s.color }}>
+                  {' '}
+                  · {s.selection.id} <span className="font-medium">{fmtJ(jsd(ws, setShares[s.selection.id]))}</span>
+                </span>
+              ))}
+              {' '}· {fmtCount(world.points)} world forest points.
+            </p>
+            <WorldCompare datasets={all} sets={scopeSets} onChoose={onChoose} marks={marks} focus={focus} dim={dim} keys={keys} world={ws} catalog={cat.shares} setShares={setShares} />
+          </>
+        ),
+        coverage: {
+          shown: cat.n,
+          total,
+          missing: [[dim.missing, total - cat.n]],
+          note: keys.length < order.length ? `${plural(order.length - keys.length, 'smaller bin')} not drawn.` : undefined,
+        },
+        perSet: shownIn(new Set(all.filter((d) => dim.of(d).length).map((d) => d.id))),
+      };
+    }
+    case 'gaps': {
+      const vars = [refVar(spec.rows), ...(spec.cols ? [refVar(spec.cols)] : [])];
+      if (!world || vars.some((x) => !x || !world.codes[x!])) return noWorld(total, !world);
+      const vs = vars as string[];
+      const dims = [getDim(spec.rows), ...(spec.cols ? [getDim(spec.cols)] : [])];
+      const weight = spec.measure === 'area' ? area : one;
+      const ws = worldShares(world, vs);
+      const cat = ourShares(all, vs, weight);
+      const setShares: Record<string, Shares> = {};
+      for (const s of scopeSets) setShares[s.selection.id] = ourShares(all.filter((d) => s.members.has(d.id)), vs, weight).shares;
+      const against = spec.against && setShares[spec.against] ? spec.against : 'catalog';
+      const base = against === 'catalog' ? cat.shares : setShares[against];
+      const idsOf = new Map<string, number[]>();
+      for (const d of all) {
+        const b = d.reference?.bins;
+        if (!b || vs.some((x) => b[x] === undefined)) continue;
+        const k = vs.map((x) => b[x]).join(' | ');
+        idsOf.set(k, [...(idsOf.get(k) ?? []), d.id]);
+      }
+      const rows: GapRow[] = [...ws.entries()]
+        .filter(([k, w]) => w > (base.get(k) ?? 0))
+        .map(([k, w]) => ({
+          parts: k.split(' | '),
+          world: w,
+          ours: base.get(k) ?? 0,
+          catalog: cat.shares.get(k) ?? 0,
+          setShares: Object.fromEntries(Object.entries(setShares).map(([id, sh]) => [id, sh.get(k) ?? 0])),
+          ids: idsOf.get(k) ?? [],
+        }))
+        .sort((a, b) => b.world - b.ours - (a.world - a.ours));
+      const header = scopeSets.length ? (
+        <div role="radiogroup" className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
+          {['catalog', ...scopeSets.map((s) => s.selection.id)].map((k) => (
+            <button
+              key={k}
+              role="radio"
+              aria-checked={against === k}
+              onClick={() => onSpec({ ...spec, against: k })}
+              className={cn('rounded px-2 py-1', against === k ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground')}
+            >
+              {k === 'catalog' ? 'Rank against the Catalog' : `Against selection ${k}`}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span className="text-xs text-muted-foreground">Ranked against the whole Catalog; make a selection to rank against it instead.</span>
+      );
+      return {
+        chart: <GapsTable dims={dims} rows={rows} limit={spec.limit} against={against} sets={scopeSets} onChoose={onChoose} marks={marks} focus={focus} header={header} />,
+        coverage: {
+          shown: cat.n,
+          total,
+          missing: [[dims[0].missing, total - cat.n]],
+          note: `${plural(rows.length, 'under-sampled bin')}${rows.length > spec.limit ? `; the ${spec.limit} largest listed` : ''}. Shares among world points and Datasets that have ${vs.length > 1 ? 'both values' : 'a value'}.`,
+        },
+        perSet: null,
+      };
+    }
+    case 'scatter': {
+      const dx = descriptors.find((d) => d.id === spec.x);
+      const dy = descriptors.find((d) => d.id === spec.y);
+      const ok = (v: number | null | undefined, log: boolean) => v != null && Number.isFinite(v) && (!log || v > 0);
+      const pts = all.filter((d) => ok(d.values[spec.x], spec.logX) && ok(d.values[spec.y], spec.logY));
+      return {
+        chart: (
+          <Scatter
+            datasets={all}
+            sets={sets}
+            onChoose={onChoose}
+            marks={marks}
+            focus={focus}
+            x={{ id: spec.x, label: dx?.label ?? spec.x, unit: dx?.unit ?? '' }}
+            y={{ id: spec.y, label: dy?.label ?? spec.y, unit: dy?.unit ?? '' }}
+            color={spec.color ? getDim(spec.color) : null}
+            logX={spec.logX}
+            logY={spec.logY}
+            diagonal={spec.diagonal}
+            height={full ? 460 : 320}
+          />
+        ),
+        coverage: { shown: pts.length, total, missing: [[`without both values${spec.logX || spec.logY ? ' (or ≤ 0 on a log axis)' : ''}`, total - pts.length]] },
+        perSet: shownIn(new Set(pts.map((d) => d.id))),
+      };
+    }
   }
+}
+
+/** A world comparison on a snapshot built without world references, or with a variable it lacks. */
+function noWorld(total: number, none: boolean): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
+  return {
+    chart: (
+      <p className="py-6 text-sm text-muted-foreground">
+        {none ? 'This snapshot has no world reference data. Pick a snapshot built with references/compare.py.' : 'Pick world reference variables (the “World references” group).'}
+      </p>
+    ),
+    coverage: { shown: 0, total, missing: [] },
+    perSet: null,
+  };
 }
 
 function DimLegend({ dim, datasets, sets }: { dim: DimKey | null; datasets: Dataset[]; sets: Evaluated[] }) {
@@ -599,7 +789,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 const selectCls = 'h-8 rounded-md border bg-background px-2 text-sm text-foreground';
 
-function DimSelect({ value, onChange, allowNone, label }: { value: DimKey | null; onChange: (v: DimKey | null) => void; allowNone?: string; label: string }) {
+function DimSelect({ value, onChange, allowNone, label, only }: { value: DimKey | null; onChange: (v: DimKey | null) => void; allowNone?: string; label: string; only?: (k: DimKey) => boolean }) {
   const [open, setOpen] = useState(false);
   const { all } = useExplore();
   const count = (k: DimKey) => {
@@ -631,7 +821,10 @@ function DimSelect({ value, onChange, allowNone, label }: { value: DimKey | null
                   </CommandItem>
                 </CommandGroup>
               )}
-              {dimGroups().map((g) => (
+              {dimGroups()
+                .map((g) => ({ ...g, keys: only ? g.keys.filter(only) : g.keys }))
+                .filter((g) => g.keys.length)
+                .map((g) => (
                 <CommandGroup key={g.group} heading={g.group}>
                   {g.keys.map((k) => {
                     const dim = getDim(k);
@@ -653,10 +846,10 @@ function DimSelect({ value, onChange, allowNone, label }: { value: DimKey | null
   );
 }
 
-function DescriptorSelect({ value, descriptors, onChange, allowAll }: { value: string | null; descriptors: DescriptorDef[]; onChange: (v: string | null) => void; allowAll?: boolean }) {
+function DescriptorSelect({ value, descriptors, onChange, allowAll, label = 'Descriptor' }: { value: string | null; descriptors: DescriptorDef[]; onChange: (v: string | null) => void; allowAll?: boolean; label?: string }) {
   const cats = [...new Set(descriptors.map((d) => d.category))];
   return (
-    <Field label="Descriptor">
+    <Field label={label}>
       <select className={cn(selectCls, 'max-w-64')} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
         {allowAll && <option value="">All descriptors</option>}
         {cats.map((c) => (
@@ -753,5 +946,35 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
           <Num label="Rows" value={spec.limit} min={5} max={500} onChange={(limit) => onChange({ ...spec, limit })} />
         </>
       );
+    case 'world':
+      return (
+        <>
+          <DimSelect label="Reference map" value={spec.variable} only={isRef} onChange={(v) => v && onChange({ ...spec, variable: v })} />
+          <MeasureSelect value={spec.measure} onChange={(measure) => onChange({ ...spec, measure })} />
+          <Num label="Largest" value={spec.top} min={3} max={60} onChange={(top) => onChange({ ...spec, top })} />
+        </>
+      );
+    case 'gaps':
+      return (
+        <>
+          <DimSelect label="Reference map" value={spec.rows} only={isRef} onChange={(v) => v && onChange({ ...spec, rows: v })} />
+          <DimSelect label="Paired with" value={spec.cols} only={isRef} allowNone="Nothing" onChange={(cols) => onChange({ ...spec, cols })} />
+          <MeasureSelect value={spec.measure} onChange={(measure) => onChange({ ...spec, measure })} />
+          <Num label="Rows" value={spec.limit} min={5} max={200} onChange={(limit) => onChange({ ...spec, limit })} />
+        </>
+      );
+    case 'scatter':
+      return (
+        <>
+          <DescriptorSelect label="X" value={spec.x} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, x: v })} />
+          <DescriptorSelect label="Y" value={spec.y} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, y: v })} />
+          <DimSelect label="Colour" value={spec.color} allowNone="None" onChange={(color) => onChange({ ...spec, color })} />
+          <CheckField label="Log X" value={spec.logX} onChange={(logX) => onChange({ ...spec, logX })} />
+          <CheckField label="Log Y" value={spec.logY} onChange={(logY) => onChange({ ...spec, logY })} />
+          <CheckField label="y = x line" value={spec.diagonal} onChange={(diagonal) => onChange({ ...spec, diagonal })} />
+        </>
+      );
   }
 }
+
+const isRef = (k: DimKey) => k.startsWith(REF);

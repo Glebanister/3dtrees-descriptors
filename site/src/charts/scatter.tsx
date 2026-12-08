@@ -1,0 +1,249 @@
+import { useMemo, useRef, useState } from 'react';
+import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
+import { matches } from '@/lib/selection';
+import { fmtCompact, fmtValue, plural } from '@/lib/format';
+import type { Dataset } from '@/lib/types';
+import { choice, isSelect, localPoint, MOD, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+
+interface Props extends ChartProps {
+  x: { id: string; label: string; unit: string };
+  y: { id: string; label: string; unit: string };
+  color: Dim | null;
+  logX: boolean;
+  logY: boolean;
+  /** Draw y = x. */
+  diagonal: boolean;
+  height: number;
+}
+
+const BASE = 'var(--base-mark)';
+const M = { l: 52, r: 12, t: 8, b: 36 };
+
+function ticks(lo: number, hi: number, log: boolean): number[] {
+  if (log) {
+    const out: number[] = [];
+    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) out.push(10 ** e);
+    return out.filter((t) => t >= lo && t <= hi);
+  }
+  const step = 10 ** Math.floor(Math.log10((hi - lo) / 4 || 1));
+  const s = [1, 2, 5, 10].map((m) => m * step).find((v) => (hi - lo) / v <= 6) ?? step * 10;
+  const out: number[] = [];
+  for (let t = Math.ceil(lo / s) * s; t <= hi; t += s) out.push(Number(t.toPrecision(6)));
+  return out;
+}
+
+/** Is (x, y) inside the polygon? Even-odd ray casting. */
+function inside(x: number, y: number, poly: [number, number][]): boolean {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+/**
+ * One point per Dataset with both values. A click opens the Dataset; ⌘-click picks it;
+ * ⌘-drag draws a lasso and picks every point inside it. A legend entry picks its whole group.
+ */
+export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, logX, logY, diagonal, height }: Props) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [tip, setTip] = useState<TipState | null>(null);
+  const [lasso, setLassoState] = useState<[number, number][] | null>(null);
+  // The path is kept in a ref too, so fast pointer moves between renders all land.
+  const lassoRef = useRef<[number, number][] | null>(null);
+  const setLasso = (l: [number, number][] | null) => {
+    lassoRef.current = l;
+    setLassoState(l);
+  };
+  const svgRef = useRef<SVGSVGElement>(null);
+  // A lasso ends with a click on whatever is under the cursor: swallow it.
+  const justLassoed = useRef(false);
+  const ok = (v: number | null | undefined, log: boolean): v is number => v != null && Number.isFinite(v) && (!log || v > 0);
+  const pts = useMemo(() => datasets.filter((d) => ok(d.values[x.id], logX) && ok(d.values[y.id], logY)), [datasets, x.id, y.id, logX, logY]);
+  const ext = (vals: number[], log: boolean): [number, number] => {
+    let lo = Math.min(...vals);
+    let hi = Math.max(...vals);
+    if (!vals.length) return [0, 1];
+    if (log) return [lo / 1.2, hi * 1.2];
+    const pad = (hi - lo) * 0.04 || 1;
+    lo = lo >= 0 && lo - pad < 0 ? 0 : lo - pad;
+    hi += pad;
+    return [lo, hi];
+  };
+  let [x0, x1] = ext(pts.map((d) => d.values[x.id]!), logX);
+  let [y0, y1] = ext(pts.map((d) => d.values[y.id]!), logY);
+  if (diagonal) {
+    // One shared range, so y = x is the true diagonal.
+    x0 = y0 = Math.min(x0, y0);
+    x1 = y1 = Math.max(x1, y1);
+  }
+  const W = Math.max(0, width - M.l - M.r);
+  const H = height - M.t - M.b;
+  const sx = (v: number) => M.l + (logX ? (Math.log10(v) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0)) : (v - x0) / (x1 - x0)) * W;
+  const sy = (v: number) => M.t + H - (logY ? (Math.log10(v) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0)) : (v - y0) / (y1 - y0)) * H;
+  const colorKeys = color ? categories(color, pts) : [];
+  const fill = (d: Dataset) => {
+    if (!color) return BASE;
+    const k = color.of(d)[0];
+    return k === undefined ? '#cbd5e1' : colorOf(color, k, colorKeys.indexOf(k));
+  };
+  const picked = new Map<number, string>();
+  for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
+  const legendMark = (k: string) => (color ? marks.find((mk) => mk.rule.type === 'cats' && mk.rule.dim === color.key && mk.rule.values.includes(k)) : undefined);
+  const inSet = (d: Dataset) => sets.filter((s) => s.members.has(d.id));
+
+  const toLocal = (e: React.MouseEvent) => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const finishLasso = (e: React.PointerEvent) => {
+    const lasso = lassoRef.current;
+    if (!lasso) return;
+    setLasso(null);
+    const xs = lasso.map((p) => p[0]);
+    const ys = lasso.map((p) => p[1]);
+    if (Math.max(...xs) - Math.min(...xs) < 4 && Math.max(...ys) - Math.min(...ys) < 4) return;
+    justLassoed.current = true;
+    setTimeout(() => (justLassoed.current = false), 0);
+    const ids = pts.filter((d) => inside(sx(d.values[x.id]!), sy(d.values[y.id]!), lasso)).map((d) => d.id);
+    if (ids.length) onChoose({ ...choice({ type: 'ids', ids }, ids, plural(ids.length, 'Dataset'), e), select: true });
+  };
+
+  return (
+    <div ref={ref} className="relative select-none" onMouseLeave={() => setTip(null)}>
+      {color && (
+        <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {colorKeys.map((k, i) => {
+            const items = pts.filter((d) => color.of(d)[0] === k);
+            const mk = legendMark(k);
+            return (
+              <button
+                key={k}
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded px-1 hover:bg-muted hover:text-foreground"
+                style={mk ? { boxShadow: `0 0 0 2px ${mk.color}` } : undefined}
+                title={`Click to see these ${items.length}; ${MOD}-click to pick them all`}
+                onClick={(e) => onChoose(choice({ type: 'cats', dim: color.key, values: [k] }, items.map((d) => d.id), labelOf(color, k), e))}
+              >
+                <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(color, k, i) }} /> {labelOf(color, k)}
+                <span className="tabular-nums opacity-70">{items.length}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {width > 0 && (
+        <svg
+          ref={svgRef}
+          width={width}
+          height={height}
+          role="img"
+          aria-label={`${y.label} against ${x.label}`}
+          className={lasso ? 'cursor-crosshair' : undefined}
+          onPointerDown={(e) => {
+            if (!isSelect(e) || e.button !== 0) return;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // No live pointer to capture: the lasso still works while over the chart.
+            }
+            const p = toLocal(e);
+            setLasso([[p.x, p.y]]);
+          }}
+          onPointerMove={(e) => {
+            const lasso = lassoRef.current;
+            if (!lasso) return;
+            const p = toLocal(e);
+            const [lx, ly] = lasso[lasso.length - 1];
+            if (Math.hypot(p.x - lx, p.y - ly) >= 3) setLasso([...lasso, [p.x, p.y]]);
+          }}
+          onPointerUp={finishLasso}
+          onPointerCancel={() => setLasso(null)}
+          onClickCapture={(e) => {
+            if (justLassoed.current) e.stopPropagation();
+          }}
+        >
+          {ticks(x0, x1, logX).map((t) => (
+            <g key={`x${t}`}>
+              <line x1={sx(t)} x2={sx(t)} y1={M.t} y2={M.t + H} className="stroke-border" />
+              <text x={sx(t)} y={M.t + H + 14} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+                {fmtCompact(t)}
+              </text>
+            </g>
+          ))}
+          {ticks(y0, y1, logY).map((t) => (
+            <g key={`y${t}`}>
+              <line x1={M.l} x2={M.l + W} y1={sy(t)} y2={sy(t)} className="stroke-border" />
+              <text x={M.l - 6} y={sy(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground text-[10px]">
+                {fmtCompact(t)}
+              </text>
+            </g>
+          ))}
+          <text x={M.l + W / 2} y={height - 4} textAnchor="middle" className="fill-muted-foreground text-xs">
+            {x.label}
+            {x.unit ? ` (${x.unit})` : ''}
+          </text>
+          <text transform={`translate(12, ${M.t + H / 2}) rotate(-90)`} textAnchor="middle" className="fill-muted-foreground text-xs">
+            {y.label}
+            {y.unit ? ` (${y.unit})` : ''}
+          </text>
+          {diagonal && <line x1={sx(Math.max(x0, y0))} y1={sy(Math.max(x0, y0))} x2={sx(Math.min(x1, y1))} y2={sy(Math.min(x1, y1))} stroke="currentColor" strokeDasharray="4 3" className="text-muted-foreground" />}
+          {pts.map((d) => {
+            const own = inSet(d);
+            const ring = picked.get(d.id);
+            return (
+              <g key={d.id}>
+                <circle
+                  cx={sx(d.values[x.id]!)}
+                  cy={sy(d.values[y.id]!)}
+                  r={own.length ? 4 : 3}
+                  fill={own.length ? own[0].color : fill(d)}
+                  opacity={sets.length && !own.length ? 0.35 : 0.85}
+                  className="cursor-pointer"
+                  onClick={(e) => onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], d.title ?? `Dataset ${d.id}`, e))}
+                  onMouseMove={(e) =>
+                    setTip({
+                      ...localPoint(e, ref.current),
+                      content: (
+                        <>
+                          <div className="font-medium">{d.title ?? `Dataset ${d.id}`}</div>
+                          <div>
+                            {x.label}: {fmtValue(d.values[x.id], x.unit)}
+                          </div>
+                          <div>
+                            {y.label}: {fmtValue(d.values[y.id], y.unit)}
+                          </div>
+                          {color && <div>{labelOf(color, color.of(d)[0] ?? '–')}</div>}
+                          <SetCounts sets={own} items={[d]} fmt={() => 'yes'} />
+                          <div className="text-muted-foreground">Click to see it; {MOD}-click to pick it; {MOD}-drag to lasso many.</div>
+                        </>
+                      ),
+                    })
+                  }
+                />
+                {ring && <circle cx={sx(d.values[x.id]!)} cy={sy(d.values[y.id]!)} r={6.5} fill="none" stroke={ring} strokeWidth={2} pointerEvents="none" />}
+              </g>
+            );
+          })}
+          {lasso && lasso.length > 1 && (
+            <polygon
+              points={lasso.map((p) => p.join(',')).join(' ')}
+              fill="currentColor"
+              fillOpacity={0.06}
+              stroke="currentColor"
+              strokeDasharray="3 2"
+              className="text-foreground"
+              pointerEvents="none"
+            />
+          )}
+        </svg>
+      )}
+      <div className="mt-1 text-xs text-muted-foreground">
+        {MOD}-drag to lasso Datasets{color ? `, or ${MOD}-click a legend entry to pick its whole group` : ''}; picks show on every other chart.
+      </div>
+      <Tip tip={tip} />
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChartColumn, ChartBarBig, Grid3x3, Map as MapIcon, Plus, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ChartColumn, ChartBarBig, ChartScatter, Earth, Grid3x3, ListOrdered, Map as MapIcon, Plus, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { View } from '@/components/view';
 import { KIND_HELP, KIND_LABEL, KINDS, type ChartKind } from '@/lib/spec';
 import { cn } from '@/lib/utils';
@@ -12,6 +12,9 @@ export const KIND_ICON: Record<ChartKind, LucideIcon> = {
   matrix: Grid3x3,
   map: MapIcon,
   outliers: TriangleAlert,
+  world: Earth,
+  gaps: ListOrdered,
+  scatter: ChartScatter,
 };
 
 /** A dashboard: Views you added or built. It lives in the page's address, so the address shares it. */

@@ -1,4 +1,4 @@
-export type Basis = 'acquisition' | 'geometric' | 'method' | 'external';
+export type Basis = 'acquisition' | 'geometric' | 'method' | 'external' | 'reference';
 
 export interface DescriptorDef {
   id: string;
@@ -7,6 +7,20 @@ export interface DescriptorDef {
   basis: Basis;
   category: string;
   skewed: boolean;
+  /** Reference descriptors: the maps they are read from (keys of source_records). */
+  sources?: string[];
+  source_records?: Record<string, SourceRecord>;
+}
+
+/** Where a reference map comes from. */
+export interface SourceRecord {
+  name: string;
+  citation: string;
+  doi?: string;
+  url: string;
+  licence: string;
+  /** The Earth Engine asset the snapshot's run read. */
+  asset?: string;
 }
 
 export type LocationTier = 'crs_verified_core' | 'location_only' | 'no_location';
@@ -50,6 +64,40 @@ export interface Dataset {
   in_live_catalogue?: boolean;
   values: Record<string, number | null>;
   status: Record<string, string>;
+  /** World reference maps read at the footprint (snapshots built with references/compare.py). */
+  reference?: DatasetReference;
+}
+
+export interface DatasetReference {
+  approximate: boolean | null;
+  /** LiDAR vs ETH canopy height p95: "suspect" when they disagree a lot. */
+  location_check?: 'ok' | 'suspect' | null;
+  /** Variable id -> bin label, the same labels as the world table's `order`. */
+  bins?: Record<string, string>;
+}
+
+export interface WorldVariable {
+  id: string;
+  label: string;
+  /** The map it is read from. */
+  reference: string;
+  /** Key into WorldTable.sources. */
+  source?: string;
+  unit: string;
+  numeric: boolean;
+  /** Bin labels; world codes index into it. */
+  order: string[];
+}
+
+/** The world forest sample: one bin code per point and variable (-1 = no value). */
+export interface WorldTable {
+  points: number;
+  forest_definition: string;
+  /** What the world sample itself rests on (keys into `sources`). */
+  forest_sources?: string[];
+  sources?: Record<string, SourceRecord>;
+  variables: WorldVariable[];
+  codes: Record<string, number[]>;
 }
 
 export interface SnapshotData {

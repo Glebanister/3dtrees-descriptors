@@ -11,7 +11,12 @@ export type ChartSpec =
   | { kind: 'bars'; rows: DimKey; color: DimKey | null; measure: Measure; normalize: boolean; top: number }
   | { kind: 'histogram'; descriptor: string; color: DimKey | null; facet: DimKey | null; log: boolean; bins: number }
   | { kind: 'map'; color: DimKey }
-  | { kind: 'outliers'; descriptor: string | null; baseline: DimKey | null; threshold: number; limit: number; scope?: 'sets' | 'all' };
+  | { kind: 'outliers'; descriptor: string | null; baseline: DimKey | null; threshold: number; limit: number; scope?: 'sets' | 'all' }
+  /** A world reference variable (`ref:<id>`): world forest share vs ours per bin. */
+  | { kind: 'world'; variable: DimKey; measure: Measure; top: number }
+  /** Bins (one variable, or a pair) where the world forest holds more than we do. `against`: 'catalog' or a selection id. */
+  | { kind: 'gaps'; rows: DimKey; cols: DimKey | null; measure: Measure; limit: number; against?: string }
+  | { kind: 'scatter'; x: string; y: string; color: DimKey | null; logX: boolean; logY: boolean; diagonal: boolean };
 
 export type ChartKind = ChartSpec['kind'];
 
@@ -189,6 +194,71 @@ export const PRESETS: Preset[] = [
     example: 'A plot 50× sparser than the rest of its campaign was likely thinned or cropped differently: check it before comparing it with its siblings.',
     spec: { kind: 'outliers', descriptor: 'point_density_m2', baseline: 'collection', threshold: 4, limit: 40 },
   },
+  {
+    id: 'world-biome',
+    short: 'Biomes vs world forest',
+    title: 'Which forest biomes does the Catalog miss?',
+    howToRead: 'Per RESOLVE biome: its share of the world’s forest (grey) and of our Datasets. The ratio says how over- or under-represented it is.',
+    example:
+      'If tropical moist broadleaf forest is 40% of the world’s forest but 3% of our Datasets (×0.08), a model trained on the Catalog has barely seen the forest type that holds most of the world’s trees. World forest = Hansen tree cover 2000 ≥ 30%, sampled by area.',
+    try: ['Count by area: do the big drone scans fill the gaps?', 'Select verified locations only: does the picture hold?'],
+    hot: true,
+    spec: { kind: 'world', variable: 'ref:biome', measure: 'count', top: 16 },
+  },
+  {
+    id: 'world-height',
+    short: 'Canopy height vs world',
+    title: 'Are tall forests as common in the Catalog as in the world?',
+    howToRead: 'ETH canopy height map (p95 over the footprint): world forest share per height bin against ours.',
+    example: 'If 30–40 m canopies are 10% of the world’s forest but 2% of the Catalog, tall forest is rare in our data: tree models will rarely see big crowns.',
+    spec: { kind: 'world', variable: 'ref:canopy_height', measure: 'count', top: 16 },
+  },
+  {
+    id: 'world-climate',
+    short: 'Climate vs world',
+    title: 'Which climates does the Catalog cover?',
+    howToRead: 'WorldClim mean annual temperature: world forest share per bin against ours.',
+    example: 'A Catalog piled up at 5–10 °C with the warm bins near empty describes temperate Europe, not the world’s forests.',
+    try: ['Switch the variable to annual precipitation.'],
+    spec: { kind: 'world', variable: 'ref:temp_mean_c', measure: 'count', top: 16 },
+  },
+  {
+    id: 'world-region',
+    short: 'World regions vs world',
+    title: 'Which parts of the world are missing?',
+    howToRead: 'World regions (LSIB): their share of the world’s forest against ours.',
+    example: 'Regions with a large grey bar and no Catalog bar are forests we have never scanned.',
+    spec: { kind: 'world', variable: 'ref:region', measure: 'count', top: 16 },
+  },
+  {
+    id: 'gaps-biome-height',
+    short: 'Biome × canopy height gaps',
+    title: 'Which kinds of forest are most missing?',
+    howToRead: 'Biome and canopy-height pairs ranked by how much more of the world’s forest they hold than of our Datasets.',
+    example: 'The top row is the largest piece of the world’s forest we under-sample. “0%” in red means we have no Dataset there at all.',
+    try: ['Rank against a selection, e.g. ULS only.', 'Pair the biome with temperature or elevation instead.'],
+    hot: true,
+    spec: { kind: 'gaps', rows: 'ref:biome', cols: 'ref:canopy_height', measure: 'count', limit: 25 },
+  },
+  {
+    id: 'location-check',
+    short: 'LiDAR vs map canopy height',
+    title: 'Is each Dataset where it says it is?',
+    howToRead: 'LiDAR canopy height p95 against the ETH map at the recorded location. Points far from the dashed line disagree.',
+    example:
+      'A plot whose LiDAR says 35 m while the map says 2 m at its coordinates is probably not there: a wrong CRS, swapped coordinates or an approximate location. The flag needs both 10 m and a factor 2 of difference. Small plots in a patchy landscape can disagree honestly.',
+    try: ['Colour by location quality: are the disagreeing ones mostly approximate?'],
+    hot: true,
+    spec: { kind: 'scatter', x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true },
+  },
+  {
+    id: 'map-location-check',
+    short: 'Where, by location check',
+    title: 'Where do LiDAR and map heights disagree?',
+    howToRead: 'Located Datasets coloured by the LiDAR vs map canopy height check.',
+    example: 'A cluster of disagreeing Datasets in one campaign usually means one wrong CRS for the whole campaign; scattered ones are more often noisy scans.',
+    spec: { kind: 'map', color: 'location_check' },
+  },
 ];
 
 export function preset(id: string): Preset | undefined {
@@ -201,9 +271,12 @@ export const KIND_LABEL: Record<ChartKind, string> = {
   histogram: 'Histogram',
   map: 'Map',
   outliers: 'Outliers',
+  world: 'vs world',
+  gaps: 'Gaps',
+  scatter: 'Scatter',
 };
 
-export const KINDS: ChartKind[] = ['histogram', 'bars', 'matrix', 'map', 'outliers'];
+export const KINDS: ChartKind[] = ['histogram', 'bars', 'matrix', 'map', 'outliers', 'world', 'gaps', 'scatter'];
 
 /** What each kind is for, when choosing one. */
 export const KIND_HELP: Record<ChartKind, string> = {
@@ -212,6 +285,9 @@ export const KIND_HELP: Record<ChartKind, string> = {
   histogram: 'See how one descriptor is spread, and pick value ranges.',
   map: 'Where the Datasets are; pick areas.',
   outliers: 'List values far from what is typical for their group.',
+  world: 'Compare the Catalog with the world’s forests on one reference map, e.g. biome or canopy height.',
+  gaps: 'Rank the kinds of forest the Catalog under-samples most, by one or two reference maps.',
+  scatter: 'Plot one descriptor against another, e.g. LiDAR vs map canopy height.',
 };
 
 /** How to read any chart of a kind, when an example's own text no longer fits. */
@@ -221,6 +297,10 @@ export const KIND_EXAMPLE: Record<ChartKind, string> = {
   histogram: 'Each bar counts Datasets with a value in that range. A long tail on a log axis means a few Datasets are orders of magnitude off the rest. Drag across bars to select or list a range.',
   map: 'Each point is one Dataset at its recorded location; hollow points are approximate and can be kilometres off. Shift-drag to pick an area.',
   outliers: '“Typical” is the median ± 2 robust deviations of the group. A threshold of 5 lists only values far outside it; lower it to see more. Skewed descriptors are compared on a log scale.',
+  world:
+    'Grey is the share of the world’s forest in each bin (Hansen tree cover 2000 ≥ 30%, sampled by area); below it, the share of our Datasets read from the same map. ×0.2 means the bin holds 5 times less of the Catalog than of the world. JSD sums it up: 0 = same spread as the world, 1 = no overlap.',
+  gaps: 'Each row is a bin (or a pair of bins) of the world’s forest. Rows are ranked by world share minus our share, so the top rows are the largest pieces of the world’s forest we under-sample. A click lists our Datasets in the bin.',
+  scatter: 'Each point is one Dataset with both values. With the dashed line on, points on it agree; far from it they disagree. ⌘-drag to pick a box of points.',
 };
 
 export function defaultSpec(kind: ChartKind): ChartSpec {
@@ -235,12 +315,18 @@ export function defaultSpec(kind: ChartKind): ChartSpec {
       return { kind, color: 'platform' };
     case 'outliers':
       return { kind, descriptor: null, baseline: 'platform', threshold: 5, limit: 40 };
+    case 'world':
+      return { kind, variable: 'ref:biome', measure: 'count', top: 16 };
+    case 'gaps':
+      return { kind, rows: 'ref:biome', cols: 'ref:canopy_height', measure: 'count', limit: 25 };
+    case 'scatter':
+      return { kind, x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true };
   }
 }
 
 /** Same settings; which rows an outlier table lists (`scope`) is a view choice, not a setting. */
 export function sameSpec(a: ChartSpec, b: ChartSpec): boolean {
-  const plain = (s: ChartSpec) => JSON.stringify(s.kind === 'outliers' ? { ...s, scope: undefined } : s);
+  const plain = (s: ChartSpec) => JSON.stringify(s.kind === 'outliers' ? { ...s, scope: undefined } : s.kind === 'gaps' ? { ...s, against: undefined } : s);
   return plain(a) === plain(b);
 }
 
@@ -265,6 +351,12 @@ export function autoTitle(spec: ChartSpec, descriptors: Named[], dimLabel: (k: D
       return `Map by ${lower(dimLabel(spec.color))}`;
     case 'outliers':
       return `Outliers in ${lower(descLabel(spec.descriptor))}${spec.baseline ? ` within ${lower(dimLabel(spec.baseline))}` : ''}`;
+    case 'world':
+      return `${dimLabel(spec.variable).replace(/ \(map\)$/, '')}: Catalog vs world forest${spec.measure === 'area' ? ', by area' : ''}`;
+    case 'gaps':
+      return `Under-sampled ${lower(dimLabel(spec.rows).replace(/ \(map\)$/, ''))}${spec.cols ? ` × ${lower(dimLabel(spec.cols).replace(/ \(map\)$/, ''))}` : ''}${spec.measure === 'area' ? ', by area' : ''}`;
+    case 'scatter':
+      return `${descLabel(spec.y)} vs ${lower(descLabel(spec.x))}`;
   }
 }
 
@@ -285,5 +377,14 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
       return `One point per located Dataset, coloured by ${d(spec.color)}. Hollow points have approximate locations.`;
     case 'outliers':
       return `Values more than ${spec.threshold} robust deviations from the median of ${spec.baseline ? `their ${d(spec.baseline)}` : 'all Datasets'}.`;
+    case 'world':
+      return `Per bin of ${d(spec.variable)}: its share of the world’s forest (grey) and of our ${spec.measure === 'area' ? 'scanned area' : 'Datasets'}.`;
+    case 'gaps':
+      return `${spec.cols ? 'Bin pairs' : 'Bins'} ranked by world forest share minus our ${spec.measure === 'area' ? 'area' : 'Dataset'} share; the ${spec.limit} largest gaps.`;
+    case 'scatter': {
+      const lx = descriptors.find((x) => x.id === spec.x);
+      const ly = descriptors.find((x) => x.id === spec.y);
+      return `One point per Dataset: ${lower(ly?.label ?? spec.y)} against ${lower(lx?.label ?? spec.x)}${spec.color ? `, coloured by ${d(spec.color)}` : ''}${spec.diagonal ? '; dashed line: equal' : ''}.`;
+    }
   }
 }

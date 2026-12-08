@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { compressToEncodedURIComponent as pack, decompressFromEncodedURIComponent as unpack } from 'lz-string';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useSnapshot, useSnapshotList } from '@/lib/data';
+import { useSnapshot, useSnapshotList, useWorld } from '@/lib/data';
 import { setupDims } from '@/lib/dims';
-import type { Dataset, DescriptorDef } from '@/lib/types';
+import type { Dataset, DescriptorDef, WorldTable } from '@/lib/types';
 import { defaultSpec, type ChartKind, type ChartSpec } from '@/lib/spec';
 import {
   evaluate,
@@ -61,6 +61,8 @@ interface ExploreContext {
   state: ViewState | null;
   descriptors: DescriptorDef[];
   all: Dataset[];
+  /** The world forest sample, for comparisons with world reference maps; null if the snapshot has none. */
+  world: WorldTable | null;
   byId: Map<number, Dataset>;
   /** Every selection, evaluated. */
   evaluated: Evaluated[];
@@ -192,12 +194,15 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   }, [state, list.data]);
 
   const snap = useSnapshot(state?.snapshot);
+  const worldQ = useWorld(state?.snapshot);
+  const world = worldQ.data ?? null;
   const all = useMemo(() => {
     const ds = snap.data?.datasets ?? [];
-    // Descriptor bins depend on the snapshot: build them before anything reads a dim.
-    setupDims(ds, snap.data?.descriptors ?? []);
-    return ds;
-  }, [snap.data]);
+    // Descriptor bins and reference dims depend on the snapshot: build them before anything reads a dim.
+    setupDims(ds, snap.data?.descriptors ?? [], worldQ.data);
+    // A new array, so everything keyed on `all` re-reads the dims once the world table arrives.
+    return [...ds];
+  }, [snap.data, worldQ.data]);
   const byId = useMemo(() => new Map(all.map((d) => [d.id, d])), [all]);
   const evaluated = useMemo(() => (state ? state.selections.map((s) => evaluate(s, all)) : []), [state, all]);
   const shown = useMemo(() => evaluated.filter((e) => !e.selection.paused), [evaluated]);
@@ -208,11 +213,12 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     state,
     descriptors: snap.data?.descriptors ?? [],
     all,
+    world,
     byId,
     evaluated,
     shown,
     currentSnapshot: list.data?.current ?? null,
-    loading: list.isLoading || snap.isLoading || !state,
+    loading: list.isLoading || snap.isLoading || worldQ.isLoading || !state,
     error: (list.error as Error | null) ?? (snap.error as Error | null),
 
     lastSession,

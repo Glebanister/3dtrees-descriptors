@@ -27,6 +27,23 @@ python3 snapshots/build_metadata.py --out /mnt/data/3dtrees/explore/snapshots \
   /mnt/gsdata/projects/3dtrees/ayushi_3dtrees /mnt/data/3dtrees/031126_ayushi_copc
 ```
 
+## Compute descriptors on geos
+
+Ayushi's packages are read-only: every output goes under `/mnt/data/3dtrees/explore/`.
+
+```bash
+.venv/bin/python -m descriptors.package_runner --out /mnt/data/3dtrees/explore/values --workers 16 \
+  --products /mnt/data/3dtrees/explore/products \
+  /mnt/data/3dtrees/explore/repaired /mnt/gsdata/projects/3dtrees/ayushi_3dtrees /mnt/data/3dtrees/031126_ayushi_copc
+```
+
+- `--products`: segment diagnostics and tile metrics (for stem density), downloaded locally with
+  `3dtrees download <ids> --asset 'segment-diagnostics-*' --asset 'tile-metrics-*' -o data/products`
+  and copied with `rsync -a data/products/ geos:/mnt/data/3dtrees/explore/products/`.
+- `repaired/` comes first, so it wins: Datasets whose COPC file on the NAS is corrupt (119, 1188),
+  rebuilt from `3dtrees download <id> --asset 'point-cloud-with-predictions-*'` and
+  `python3 snapshots/repair_package.py <original package> repaired/<id>`.
+
 ## Add live-catalogue fields
 
 ```bash

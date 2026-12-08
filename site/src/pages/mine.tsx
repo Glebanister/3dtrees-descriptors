@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { ChartColumn, ChartBarBig, ChartScatter, Earth, Grid3x3, ListOrdered, Map as MapIcon, Plus, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { View } from '@/components/view';
 import { KIND_HELP, KIND_LABEL, KINDS, type ChartKind } from '@/lib/spec';
@@ -20,7 +20,9 @@ export const KIND_ICON: Record<ChartKind, LucideIcon> = {
 /** A dashboard: Views you added or built. It lives in the page's address, so the address shares it. */
 export function MinePage() {
   const { state } = useExplore();
-  const [fresh, setFresh] = useState<string | null>(null);
+  const { hash } = useLocation();
+  // A View just added from the home page arrives as #new=<key> and opens for editing.
+  const [fresh, setFresh] = useState<string | null>(() => new URLSearchParams(hash.slice(1)).get('new'));
   const mine = state?.mine ?? [];
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -44,7 +46,6 @@ export function MinePage() {
 /** Pick a chart type and start from a blank View of it. */
 export function AddView({ onAdded, compact }: { onAdded?: (key: string) => void; compact?: boolean }) {
   const { addView } = useExplore();
-  const navigate = useNavigate();
   return (
     <section className={cn('rounded-xl border border-dashed p-4', compact && 'p-3')}>
       <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
@@ -57,9 +58,8 @@ export function AddView({ onAdded, compact }: { onAdded?: (key: string) => void;
             <button
               key={k}
               onClick={() => {
-                const key = addView(k);
-                if (onAdded) onAdded(key);
-                else navigate(`/view/${encodeURIComponent(`m:${key}`)}`);
+                const key = addView(k, !onAdded);
+                onAdded?.(key);
               }}
               className="flex flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left transition hover:border-foreground/30 hover:shadow-sm"
             >

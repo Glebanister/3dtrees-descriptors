@@ -85,7 +85,8 @@ interface ExploreContext {
   setSpec: (view: string, spec: ChartSpec) => void;
   resetSpec: (view: string) => void;
   pin: (spec: ChartSpec, from?: string) => string;
-  addView: (kind: ChartKind) => string;
+  /** Adds a blank View; with `open`, moves to the dashboard with it open. */
+  addView: (kind: ChartKind, open?: boolean) => string;
   unpin: (key: string) => void;
 
   inspect: Inspect | null;
@@ -171,7 +172,8 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     if (jump.current) {
       // A restored state moves to its own page.
       const enc = encodeState(state, list.data?.current);
-      navigate({ pathname: jump.current, search: enc ? `?s=${enc}` : '' }, { replace: true });
+      const [pathname, hash = ''] = jump.current.split('#');
+      navigate({ pathname, search: enc ? `?s=${enc}` : '', hash }, { replace: !hash });
       jump.current = null;
       return;
     }
@@ -284,9 +286,10 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
       update((s) => ({ ...s, mine: [...s.mine, { key, spec, from }] }));
       return key;
     },
-    addView: (kind) => {
+    addView: (kind, open) => {
       const key = Date.now().toString(36);
-      update((s) => ({ ...s, mine: [...s.mine, { key, spec: defaultSpec(kind) }] }));
+      if (open) jump.current = `/dashboard#new=${key}`;
+      update((s) => ({ ...s, mine: [...s.mine, { key, spec: defaultSpec(kind) }], ...(open ? { path: '/dashboard' } : {}) }));
       return key;
     },
     unpin: (key) => update((s) => ({ ...s, mine: s.mine.filter((m) => m.key !== key) })),

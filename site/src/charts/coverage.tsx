@@ -4,6 +4,7 @@ import type { Dim } from '@/lib/dims';
 import { plural } from '@/lib/format';
 import { analogues, cellLabel, cells as toCells, covered, coveredShare, memberMask, REACH_HELP, reachByte, type Neighbours, type Reach } from '@/lib/coverage';
 import type { WorldTable } from '@/lib/types';
+import { useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { choice, MOD, type ChartProps } from './common';
 import { CoverageSpace, mix } from './coverage-space';
@@ -26,13 +27,15 @@ interface Props extends ChartProps {
 /**
  * World forest with no Dataset like it from space (AlphaEarth). Coverage is computed here, for
  * the Catalog and for each selection, so the chart follows the selections like any other.
- * On the map, 2° cells of world forest shade from grey (has an analogue) to orange (none);
- * in AlphaEarth space, world forest is a grey cloud with its uncovered part in orange.
+ * On the map, 2° cells of world forest shade from pale (has an analogue) to dark ink (none);
+ * in AlphaEarth space, world forest is a pale cloud with its uncovered part in ink. Lightness only,
+ * so the dots' colours and the selection rings stay the only hues on the chart.
  * Datasets are drawn on top and pick as on the map and the scatter. A click on a cell lists
  * the Catalog's closest Datasets to it; ⌘-click picks them.
  */
 export function CoverageChart({ world, nb, space, reach, color, against, onAgainst, height, datasets, sets, onChoose, marks, focus }: Props) {
   const ae = world.alphaearth!;
+  const dark = useDark();
   const reachDistance = ae.reach?.[reach] ?? ae.coverage_threshold;
   const maxByte = reachByte(nb, reachDistance);
   const catalogMask = useMemo(() => memberMask(nb, null), [nb]);
@@ -87,11 +90,11 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
             coordinates: [[[c.west, c.south], [c.west + c.deg, c.south], [c.west + c.deg, c.south + c.deg], [c.west, c.south + c.deg], [c.west, c.south]]],
           },
           // Cells with few world points are less sure: drawn fainter.
-          properties: { key: c.key, fill: mix(gap), o: (0.25 + 0.45 * gap) * Math.min(1, 0.4 + c.n / 10) },
+          properties: { key: c.key, fill: mix(gap, dark), o: (0.3 + 0.32 * gap) * Math.min(1, 0.4 + c.n / 10) },
         };
       }),
     }),
-    [grid],
+    [grid, dark],
   );
   const byId = useMemo(() => new Map(datasets.map((d) => [d.id, d])), [datasets]);
   const closest = (points: number[]) => analogues(nb, points, catalogMask, maxByte);
@@ -148,7 +151,7 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
             <span className="inline-flex flex-wrap items-center gap-2">
               <span>Cells of {CELL_DEG}° of world forest:</span>
               <span>has an analogue</span>
-              <span className="inline-block h-2.5 w-32 rounded-sm" style={{ background: `linear-gradient(to right, ${mix(0)}, ${mix(1)})` }} />
+              <span className="inline-block h-2.5 w-32 rounded-sm" style={{ background: `linear-gradient(to right, ${mix(0, dark)}, ${mix(1, dark)})` }} />
               <span>none in {whose}</span>
             </span>
           ),

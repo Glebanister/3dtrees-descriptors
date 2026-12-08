@@ -5,14 +5,20 @@ import { matches } from '@/lib/selection';
 import { fmtCount, plural } from '@/lib/format';
 import { analogues, type Neighbours } from '@/lib/coverage';
 import type { AlphaEarthType, Dataset, WorldTable } from '@/lib/types';
+import { useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { choice, isSelect, localPoint, MOD, Tip, useWidth, type ChartProps, type TipState } from './common';
 
-/** Grey (has an analogue) to orange (none), the same scale as the map's cells. */
-const COVERED = [148, 163, 184];
-const GAP_RGB = [234, 88, 12];
-const mixRgb = (t: number) => COVERED.map((c, i) => Math.round(c + (GAP_RGB[i] - c) * t));
-export const mix = (t: number) => `rgb(${mixRgb(t).join(',')})`;
+/**
+ * Pale (has an analogue) to dark ink (none), the same scale as the map's cells. Lightness only, no hue:
+ * dots, their colours and the selection rings keep every hue to themselves. Flipped in dark mode.
+ */
+const RAMP = { light: [[203, 213, 225], [30, 41, 59]], dark: [[71, 85, 105], [241, 245, 249]] } as const;
+const mixRgb = (t: number, dark: boolean) => {
+  const [a, b] = RAMP[dark ? 'dark' : 'light'];
+  return a.map((c, i) => Math.round(c + (b[i] - c) * t));
+};
+export const mix = (t: number, dark: boolean) => `rgb(${mixRgb(t, dark).join(',')})`;
 
 /** Screen size of a density bin; zooming in makes each bin hold less of the space, so detail appears. */
 const BIN = 6;
@@ -47,12 +53,13 @@ const parts = (label: string) => {
 
 /**
  * World forest in AlphaEarth space (a 2D UMAP of the embeddings), zoomable. Each small bin is shaded
- * like the map's cells: its colour is the share of its forest without an analogue (grey → orange),
+ * like the map's cells: its colour is the share of its forest without an analogue (pale → dark),
  * its strength how much world forest it holds. Datasets are dots on top. Beside it, the AlphaEarth
  * types ranked by how much of them lacks an analogue; hovering one lights it up, clicking zooms to it.
  */
 export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, color, height, datasets, sets, onChoose, marks = [] }: Props) {
   const ae = world.alphaearth!;
+  const dark = useDark();
   const [ref, width] = useWidth<HTMLDivElement>();
   const side = width >= 760;
   const cw = side ? width - PANEL - 16 : width;
@@ -195,11 +202,11 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       const strength = Math.sqrt(n[b] / max);
       let a = 0.18 + 0.82 * strength;
       if (hoverType !== null) a = lit[b] ? 0.35 + 0.65 * Math.sqrt(lit[b] / n[b]) : 0.06;
-      const [r, gg, bb] = mixRgb(gap[b] / n[b]);
+      const [r, gg, bb] = mixRgb(gap[b] / n[b], dark);
       g.fillStyle = `rgba(${r},${gg},${bb},${a})`;
       g.fillRect(PAD + (b % nx) * BIN, PAD + Math.floor(b / nx) * BIN, BIN - 0.5, BIN - 0.5);
     }
-  }, [bins, cw, height, W, nx, hoverType]);
+  }, [bins, cw, height, W, nx, hoverType, dark]);
 
   // Wheel zoom; React's wheel listener is passive, so bind it natively.
   useEffect(() => {
@@ -484,7 +491,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
         <span className="inline-flex items-center gap-2">
           <span>World forest ({fmtCount(world.points)} points):</span>
           <span>has an analogue</span>
-          <span className="inline-block h-2.5 w-28 rounded-sm" style={{ background: `linear-gradient(to right, ${mix(0)}, ${mix(1)})` }} />
+          <span className="inline-block h-2.5 w-28 rounded-sm" style={{ background: `linear-gradient(to right, ${mix(0, dark)}, ${mix(1, dark)})` }} />
           <span>none in {whose}</span>
           <span>· fainter = less forest</span>
         </span>
@@ -512,11 +519,12 @@ function TypePanel({
   onHover: (i: number | null) => void;
   onZoom: (box: readonly [number, number, number, number]) => void;
 }) {
+  const dark = useDark();
   const maxShare = Math.max(...ranked.map((s) => s.t.world_share), 0.001);
   return (
     <div className="flex min-w-0 flex-1 flex-col" style={{ height }}>
       <div className="mb-1 text-xs font-medium">AlphaEarth types, most uncovered forest first</div>
-      <div className="mb-1.5 text-[11px] text-muted-foreground">Bar: share of world forest; orange part without an analogue in {whose}. Hover to light it up, click to zoom.</div>
+      <div className="mb-1.5 text-[11px] text-muted-foreground">Bar: share of world forest; its solid part has no analogue in {whose}. Hover to light it up, click to zoom.</div>
       <ul className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1" onMouseLeave={() => onHover(null)}>
         {ranked.map((s) => {
           const { num, name } = parts(s.t.label);
@@ -536,7 +544,7 @@ function TypePanel({
                   <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{pct(s.gap)} gap</span>
                 </div>
                 <div className="mt-0.5 pl-6.5">
-                  <div className="h-1.5 rounded-sm" style={{ width: `${w}%`, background: `linear-gradient(to right, ${mix(1)} ${s.gap * 100}%, ${mix(0)} ${s.gap * 100}%)` }} />
+                  <div className="h-1.5 rounded-sm" style={{ width: `${w}%`, background: `linear-gradient(to right, ${mix(1, dark)} ${s.gap * 100}%, ${mix(0, dark)} ${s.gap * 100}%)` }} />
                 </div>
               </button>
             </li>

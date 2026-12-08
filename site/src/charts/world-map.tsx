@@ -8,6 +8,7 @@ import type { Dataset } from '@/lib/types';
 import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { fmtCount } from '@/lib/format';
 import { LOCATION_LABEL, PLATFORM_LABEL } from '@/lib/meaning';
+import { isDark, useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
 import { choice, localPoint, Tip, useWidth, type ChartProps, type Choice, type Mark, type TipState, MOD } from './common';
@@ -34,7 +35,6 @@ export interface CellLayer {
   legend?: React.ReactNode;
 }
 
-const isDark = () => document.documentElement.classList.contains('dark');
 const inBox = (d: Dataset, [w, s, e, n]: Box) => d.lon != null && d.lat != null && d.lon >= w && d.lon <= e && d.lat >= s && d.lat <= n;
 
 /**
@@ -59,6 +59,8 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = 
   const byId = useMemo(() => new Map(located.map((d) => [d.id, d])), [located]);
 
   /** Dots as GeoJSON, with their look precomputed: the map only reads properties. */
+  const dark = useDark();
+  const halo = cells ? (dark ? '#0a0a0a' : '#ffffff') : null;
   const dots = useMemo((): FeatureCollection => {
     const fill = (d: Dataset): string => {
       const k = color?.of(d)[0];
@@ -80,15 +82,16 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = 
             fill: c,
             fo: approx ? 0 : dim ? 0.25 : 0.9,
             r: set ? 4.6 : 3.6,
-            stroke: set ? set.color : c,
-            sw: set ? 2.2 : approx ? 1.4 : 0.6,
+            // Over coverage cells, solid dots get a halo in the page colour so they stand off the shading.
+            stroke: set ? set.color : halo && !approx ? halo : c,
+            sw: set ? 2.2 : approx ? 1.4 : halo ? 1.2 : 0.6,
             so: dim ? 0.35 : 1,
             sort: set ? 1 : 0,
           },
         };
       }),
     };
-  }, [located, sets, color, colorKeys]);
+  }, [located, sets, color, colorKeys, halo]);
 
   const boxes = useMemo((): FeatureCollection => {
     const features: Feature[] = [];

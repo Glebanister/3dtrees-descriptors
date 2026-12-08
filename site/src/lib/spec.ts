@@ -295,10 +295,10 @@ export const PRESETS: Preset[] = [
     short: 'Where we have no analogue',
     title: 'Where on Earth does the Catalog have no analogue?',
     howToRead:
-      'Each cell is 2° of the world’s forest. Orange: the share of its forest that no Dataset of ours resembles from space (AlphaEarth). Dots are our Datasets.',
+      'Each cell is 2° of the world’s forest. The darker, the larger the share of its forest that no Dataset of ours resembles from space (AlphaEarth). Dots are our Datasets.',
     example:
-      'AlphaEarth sums up a year of satellite imagery per 10 m pixel. An orange Andes means no Dataset of ours sits in forest that looks like it, so what we learn from the Catalog may not carry over there. A Dataset can cover forest on another continent: likeness, not distance, decides.',
-    try: ['Click an orange cell: which Datasets come closest to it?', 'Select one platform: how much of the world does ULS alone cover?', 'Set reach to Far: which gaps stay?'],
+      'AlphaEarth sums up a year of satellite imagery per 10 m pixel. A dark Andes means no Dataset of ours sits in forest that looks like it, so what we learn from the Catalog may not carry over there. A Dataset can cover forest on another continent: likeness, not distance, decides.',
+    try: ['Click a dark cell: which Datasets come closest to it?', 'Select one platform: how much of the world does ULS alone cover?', 'Set reach to Far: which gaps stay?'],
     hot: 1,
     spec: { kind: 'coverage', space: 'map', reach: 'close', color: 'platform' },
   },
@@ -307,10 +307,10 @@ export const PRESETS: Preset[] = [
     short: 'AlphaEarth space',
     title: 'Which kinds of forest, seen from space, have we never scanned?',
     howToRead:
-      'Every world forest point placed by how it looks from space (a 2D map of AlphaEarth embeddings): grey is all world forest, orange the part with no analogue in the Catalog. Dots are our Datasets.',
+      'Every world forest point placed by how it looks from space (a 2D map of AlphaEarth embeddings): pale is all world forest, dark the part with no analogue in the Catalog. Dots are our Datasets.',
     example:
-      'Near points look alike from space across a year: canopy, phenology, terrain. A dense orange patch is a common kind of forest we have never scanned; our dots crowded into one corner mean we scan one kind of forest many times.',
-    try: [`Lasso the dots near an orange patch: where are they, and what platform?`, 'Make a selection of one country: which part of the cloud does it cover?'],
+      'Near points look alike from space across a year: canopy, phenology, terrain. A dense dark patch is a common kind of forest we have never scanned; our dots crowded into one corner mean we scan one kind of forest many times.',
+    try: [`Lasso the dots near a dark patch: where are they, and what platform?`, 'Make a selection of one country: which part of the cloud does it cover?'],
     spec: { kind: 'coverage', space: 'alphaearth', reach: 'close', color: 'platform' },
   },
   {
@@ -375,7 +375,7 @@ export const KIND_EXAMPLE: Record<ChartKind, string> = {
   gaps: 'Each row is a bin (or a pair of bins) of the world’s forest. Rows are ranked by world share minus our share, so the top rows are the largest pieces of the world’s forest we under-sample. A click lists our Datasets in the bin.',
   scatter: 'Each point is one Dataset with both values. With the dashed line on, points on it agree; far from it they disagree. ⌘-drag to pick a box of points.',
   coverage:
-    'A world forest point has an analogue when a Dataset’s AlphaEarth embedding (a year of satellite imagery, summed up) is within reach of its own. Orange is forest without one. With selections, switch whose gaps to draw; the line above gives each selection’s share of world forest covered.',
+    'A world forest point has an analogue when a Dataset’s AlphaEarth embedding (a year of satellite imagery, summed up) is within reach of its own. Dark is forest without one. With selections, switch whose gaps to draw; the line above gives each selection’s share of world forest covered.',
 };
 
 export function defaultSpec(kind: ChartKind): ChartSpec {
@@ -456,7 +456,7 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
     case 'map':
       return `One point per located Dataset, coloured by ${d(spec.color)}. Hollow points have approximate locations.`;
     case 'coverage':
-      return `${spec.space === 'alphaearth' ? 'World forest placed by how it looks from space: grey all of it, orange the part' : 'Cells of world forest, orange by the share'} with no Dataset within ${spec.reach} reach in AlphaEarth; dots are our Datasets${spec.color ? `, coloured by ${d(spec.color)}` : ''}.`;
+      return `${spec.space === 'alphaearth' ? 'World forest placed by how it looks from space: pale all of it, dark the part' : 'Cells of world forest, darker by the share'} with no Dataset within ${spec.reach} reach in AlphaEarth; dots are our Datasets${spec.color ? `, coloured by ${d(spec.color)}` : ''}.`;
     case 'outliers':
       return `Values more than ${spec.threshold} robust deviations from the median of ${spec.baseline ? `their ${d(spec.baseline)}` : 'all Datasets'}.`;
     case 'world':

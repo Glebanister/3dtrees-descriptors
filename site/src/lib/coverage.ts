@@ -14,9 +14,6 @@ export const REACH_HELP: Record<Reach, string> = {
   far: 'loosely similar',
 };
 
-/** Colour of forest without an analogue. */
-export const GAP = '#ea580c';
-
 export interface Neighbours {
   points: number;
   lon: Float32Array;

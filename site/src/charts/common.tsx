@@ -78,6 +78,8 @@ export interface Mark {
 export interface ChartProps {
   /** Picks made in this chart, to show where they are. */
   marks?: Mark[];
+  /** What the open dropdown is showing: it keeps its hover highlight meanwhile. */
+  focus?: Rule;
   datasets: Dataset[];
   /** Selections that are not paused, drawn on top of the Datasets. */
   sets: Evaluated[];

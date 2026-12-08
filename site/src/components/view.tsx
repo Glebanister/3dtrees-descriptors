@@ -16,7 +16,7 @@ import { download, REPO, slug, toMarimo } from '@/lib/export';
 import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, plural } from '@/lib/format';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
-import type { Evaluated } from '@/lib/selection';
+import type { Evaluated, Rule } from '@/lib/selection';
 import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, preset as findPreset, sameSpec, type ChartSpec } from '@/lib/spec';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -66,7 +66,7 @@ export function useViewInfo(viewKey: string) {
 
 /** One View: a chart spec drawn over the whole Catalog with the selections on top. */
 export function View({ viewKey, full, startOpen }: ViewProps) {
-  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, setInspect } = useExplore();
+  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, inspect, setInspect } = useExplore();
   const info = useViewInfo(viewKey);
   const { spec, title, mine, example } = info;
   const [open, setOpen] = useState(!!full || !!startOpen);
@@ -82,7 +82,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
   const marks: Mark[] = shown.flatMap((e) =>
     e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color })),
   );
-  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s));
+  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s), inspect?.pick?.view === viewKey ? inspect.pick.rule : undefined);
 
   return (
     <section className="rounded-xl border bg-card p-5">
@@ -364,6 +364,7 @@ function useViewBody(
   full: boolean,
   marks: Mark[],
   onSpec: (s: ChartSpec) => void,
+  focus?: Rule,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
   // Kept in the spec, so the address carries it like any other setting.
   const outlierScope = spec.kind === 'outliers' ? (spec.scope ?? 'sets') : 'sets';
@@ -403,7 +404,7 @@ function useViewBody(
       const ok = all.filter((d) => rows.of(d).length && cols.of(d).length);
       const noArea = spec.measure === 'area' ? all.filter((d) => !d.values.bbox_area_ha).length : 0;
       return {
-        chart: <Matrix datasets={all} sets={sets} onChoose={onChoose} marks={marks} rows={rows} cols={cols} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} />,
+        chart: <Matrix datasets={all} sets={sets} onChoose={onChoose} marks={marks} focus={focus} rows={rows} cols={cols} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} />,
         coverage: { shown: ok.length - noArea, total, missing: [...dimMissing(all, [spec.rows, spec.cols]), ['without an area (count as 0 ha)', noArea]] },
         perSet: shownIn(new Set(ok.map((d) => d.id))),
       };
@@ -420,7 +421,7 @@ function useViewBody(
           <>
             <DimLegend dim={spec.color} datasets={all} sets={sets} />
             <div className="mt-2">
-              <StackedBars datasets={all} sets={sets} onChoose={onChoose} marks={marks} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
+              <StackedBars datasets={all} sets={sets} onChoose={onChoose} marks={marks} focus={focus} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
             </div>
           </>
         ),
@@ -470,7 +471,7 @@ function useViewBody(
                   <Histogram
                     datasets={ds}
                     sets={sets}
-                    onChoose={onChoose} marks={marks}
+                    onChoose={onChoose} marks={marks} focus={focus}
                     descriptor={spec.descriptor}
                     value={value}
                     unit={desc?.unit}
@@ -489,7 +490,7 @@ function useViewBody(
         chart = (
           <>
             <DimLegend dim={spec.color} datasets={all} sets={sets} />
-            <Histogram datasets={usable} sets={sets} onChoose={onChoose} marks={marks} descriptor={spec.descriptor} value={value} unit={desc?.unit} log={log} domain={domain} bins={spec.bins} height={full ? 260 : 170} {...groupProps} />
+            <Histogram datasets={usable} sets={sets} onChoose={onChoose} marks={marks} focus={focus} descriptor={spec.descriptor} value={value} unit={desc?.unit} log={log} domain={domain} bins={spec.bins} height={full ? 260 : 170} {...groupProps} />
           </>
         );
       }
@@ -502,7 +503,7 @@ function useViewBody(
     case 'map': {
       const located = all.filter((d) => d.lon != null && d.lat != null);
       return {
-        chart: <WorldMap datasets={all} sets={sets} onChoose={onChoose} marks={marks} color={getDim(spec.color)} />,
+        chart: <WorldMap datasets={all} sets={sets} onChoose={onChoose} marks={marks} focus={focus} color={getDim(spec.color)} />,
         coverage: { shown: located.length, total, missing: [['without a location (local coordinates)', total - located.length]] },
         perSet: shownIn(new Set(located.map((d) => d.id))),
       };
@@ -530,7 +531,7 @@ function useViewBody(
         <span />
       );
       return {
-        chart: <OutlierTable outliers={rows} descriptors={descriptors} baseline={spec.baseline} limit={spec.limit} sets={sets} onChoose={onChoose} marks={marks} header={header} />,
+        chart: <OutlierTable outliers={rows} descriptors={descriptors} baseline={spec.baseline} limit={spec.limit} sets={sets} onChoose={onChoose} marks={marks} focus={focus} header={header} />,
         coverage: {
           shown: inSets ? sets.reduce((n, s) => n + [...s.members].filter((id) => r.checkedIds.has(id)).length, 0) : r.checked,
           total: inSets ? sets.reduce((n, s) => n + s.members.size, 0) : total,

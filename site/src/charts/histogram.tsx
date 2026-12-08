@@ -62,6 +62,7 @@ export function Histogram({
   sets,
   onChoose,
   marks = [],
+  focus,
   descriptor,
   value,
   unit = '',
@@ -180,7 +181,8 @@ export function Histogram({
           {layout.map((c, i) => {
             const x0 = x(c.lo);
             const w = Math.max(1, x(c.hi) - x0 - 1);
-            const inDrag = drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to);
+            const inFocus = focus?.type === 'range' && focus.descriptor === descriptor && focus.ranges.some(([lo, hi]) => (integer ? c.lo + 0.5 >= lo && c.hi - 0.5 <= hi : c.lo >= lo - 1e-9 && c.hi <= hi + 1e-9));
+            const inDrag = inFocus || (drag && i >= Math.min(drag.from, drag.to) && i <= Math.max(drag.from, drag.to));
             let acc = 0;
             return (
               <g

@@ -10,11 +10,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
+import webbrowser
 from pathlib import Path
 
 from .links import from_link
@@ -74,6 +76,11 @@ def main() -> int:
         say(f"Cloning the repo into {args.dir}")
         subprocess.run(["git", "clone", "--quiet", "--branch", BRANCH, REPO, str(args.dir)], check=True)
         repo = args.dir
+    elif repo == args.dir:
+        # Our own clone: keep it current. A copy you run it from is yours to update.
+        r = subprocess.run(["git", "-C", str(repo), "pull", "--ff-only", "--quiet"], capture_output=True, text=True)
+        if r.returncode:
+            say(f"Could not update {repo} (local changes?); going on with it as it is")
     research = repo / "research"
     say("Preparing the Python environment")
     subprocess.run(["uv", "sync", "--quiet"], cwd=research, check=True)
@@ -89,19 +96,29 @@ def main() -> int:
     say(f"Wrote {rel}")
 
     port = free_port()
-    log = open(notebooks / ".marimo.log", "w")
+    logfile = notebooks / ".marimo.log"
+    log = open(logfile, "w")
+    # The repo's own environment, not a sandbox built from the notebook's header: the kit
+    # is installed from src/ there, so a fix to it reaches the notebook.
     marimo = subprocess.Popen(
-        ["uv", "run", "marimo", "edit", "--watch", "--port", str(port), str(rel)],
+        ["uv", "run", "marimo", "edit", "--no-sandbox", "--headless", "--watch",
+         "--port", str(port), str(rel)],
         cwd=research, stdout=log, stderr=subprocess.STDOUT,
     )
-    for _ in range(120):
-        with socket.socket() as s:
-            if not s.connect_ex(("127.0.0.1", port)):
-                break
+    # marimo makes its own access token (which `marimo pair` also finds) and logs the address.
+    url = None
+    for _ in range(240):
+        m = re.search(r"https?://\S+access_token=\S+", logfile.read_text())
+        if m:
+            url = m.group(0)
+            break
         if marimo.poll() is not None:
             sys.exit(f"marimo did not start; see {notebooks / '.marimo.log'}")
         time.sleep(0.5)
-    say(f"marimo is open at http://localhost:{port}")
+    if url is None:
+        sys.exit(f"marimo did not report its address; see {logfile}")
+    webbrowser.open(url)
+    print(f"\n  The notebook is open in your browser: \033[1m{url}\033[0m\n", flush=True)
 
     if args.no_agent:
         say("Press Ctrl-C to stop marimo")
@@ -117,16 +134,16 @@ def main() -> int:
         subprocess.run(["claude", "plugin", "install", PLUGIN], check=True)
 
     prompt = (
-        f"/marimo-pair Pair with me on the notebook {rel}; it is open in marimo at http://localhost:{port} "
+        f"/marimo-pair Pair with me on the notebook {rel}, open in my browser at {url} "
         f"(run marimo commands with `uv run`). It continues the explore View \"{view.title or view.id}\". "
-        "Read AGENTS.md; if the cells are stale, run them; look at what the notebook shows, then tell me in a few lines what you see "
-        "and suggest two or three next questions."
+        "Read AGENTS.md. Run the cells if they are stale, then tell me in a few lines what the notebook shows "
+        "and suggest two or three questions to ask next. Do not add or edit cells or files until I ask a question."
     )
     try:
         subprocess.run(["claude", prompt], cwd=research)
     finally:
         marimo.terminate()
-        say(f"Stopped marimo. The notebook is {nb}; reopen it with: cd {research} && uv run marimo edit {rel}")
+        say(f"Stopped marimo. The notebook is {nb}; reopen it with: cd {research} && uv run marimo edit --no-sandbox {rel}")
     return 0
 
 

@@ -23,6 +23,12 @@ def _sel_scale(df):
     return alt.Scale(domain=[*shown, "rest"], range=[*(COLORS[s] for s in shown), "#cbd5e1"]) if shown else None
 
 
+def _with(t: pd.DataFrame, df: pd.DataFrame, key: str, how: str = "inner") -> pd.DataFrame:
+    """t joined with the categories of `key`; t's own column of that name (platform,
+    methods, ...) is dropped first, else the merge would rename both to _x/_y."""
+    return t.drop(columns=[key], errors="ignore").merge(categories(df, key), on="id", how=how)
+
+
 def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None):
     """Draw a View spec. With selections applied, colour follows the selections."""
     import altair as alt
@@ -47,11 +53,14 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
 
     if kind == "bars":
         r = spec["rows"]
-        t = categories(df, r).merge(df, on="id")
+        # Only the columns the chart reads: df also holds a column named like the dim
+        # (platform, methods, ...), which a full merge would rename to _x/_y.
+        keep = ["id", "bbox_area_ha", *(["selection"] if "selection" in df else [])]
+        t = categories(df, r).merge(df[keep], on="id")
         top = t[r].value_counts().head(spec.get("top", 15)).index
         t = t[t[r].isin(top)]
         if spec.get("color") and sel is None:
-            t = t.merge(categories(df, spec["color"]), on="id")
+            t = _with(t, df, spec["color"])
         x = alt.X("sum(bbox_area_ha):Q" if measure else "count():Q", stack="normalize" if spec.get("normalize") else True)
         return alt.Chart(t).mark_bar().encode(y=alt.Y(f"{r}:N", sort="-x", title=label(r)), x=x, color=colour(spec.get("color")))
 
@@ -64,23 +73,23 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
             t = t[t[d] > 0]
             col = f"log10({d})"
             t[col] = np.log10(t[d])
-        label = meta["label"] if meta is not None else d
+        name = meta["label"] if meta is not None else d
         unit = f" ({meta['unit']})" if meta is not None and meta["unit"] else ""
-        title = f"{'log10 ' if spec.get('log') else ''}{label}{unit}"
+        title = f"{'log10 ' if spec.get('log') else ''}{name}{unit}"
         if spec.get("color") and sel is None:
-            t = t.merge(categories(df, spec["color"]), on="id")
+            t = _with(t, df, spec["color"])
         bars = alt.Chart(t).mark_bar(opacity=0.85).encode(
             x=alt.X(f"{col}:Q", bin=alt.Bin(maxbins=spec.get("bins") or 40), title=title), y="count():Q", color=colour(spec.get("color"))
         )
         if spec.get("facet"):
-            t2 = t.merge(categories(df, spec["facet"]), on="id")
+            t2 = _with(t, df, spec["facet"])
             return bars.properties(data=t2, height=110).facet(row=f"{spec['facet']}:N")
         return bars
 
     if kind == "map":
         t = df[df["lon"].notna()]
         if sel is None:
-            t = t.merge(categories(df, spec["color"]), on="id", how="left")
+            t = _with(t, df, spec["color"], how="left")
         land = alt.Chart(alt.topo_feature(LAND, "land")).mark_geoshape(fill="#e5e7eb", stroke="white")
         pts = alt.Chart(t).mark_circle(size=18, opacity=0.85).encode(
             longitude="lon:Q", latitude="lat:Q", color=colour(spec["color"]), tooltip=["id", "title", "collection", "platform"]

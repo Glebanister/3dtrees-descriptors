@@ -108,17 +108,19 @@ The data comes from `../data/snapshots/` when present, else from the explore ser
 
 ## Working in marimo
 
-The person runs `uv run marimo edit --watch notebooks/<name>.py`; you edit that file and
-their browser updates. Rules marimo enforces:
+Usually the person started you with `explore-pair`: the notebook is open in their browser
+and you pair on it with the marimo-pair skill (`uv run marimo pair ...`). Then the running
+notebook is the source of truth: create, edit and run cells through Code Mode, not by
+editing the `.py` file. Without a running notebook, edit the file and check it with
+`uv run marimo check notebooks/<name>.py` and `uv run python notebooks/<name>.py`.
 
-- A notebook is a Python file of `@app.cell` functions. A cell's parameters are the
-  variables it reads and it returns what it defines; marimo runs cells in dependency order.
-- Each global name is defined in exactly one cell. Use `_name` for cell-local variables.
-  Never reassign a global from another cell; make a new name.
-- The last expression of a cell is what it shows: end with the chart or table.
-- Use `mo.md(...)` for text, `mo.ui.*` for controls (a control's value is read in another cell).
-- Check after editing: `uv run marimo check notebooks/<name>.py`, and run it headless with
-  `uv run python notebooks/<name>.py` to catch errors before the person sees them.
+- Wait for the person's question before changing anything. Answer it, then stop; do not
+  polish wording or re-run checks nobody asked for.
+- A cell's last expression is what it shows: end with the chart or table.
+- Each global name is defined in exactly one cell; use `_name` for cell-local variables.
+- `mo.md(...)` for text, `mo.ui.*` for controls (a control's value is read in another cell).
+- If the kit itself is wrong, say so, fix it in `src/explore_kit/` with a test in `tests/`,
+  and restart the kernel (or `importlib.reload`) so the notebook sees the fix.
 
 Add cells rather than rewriting the person's cells. Put a short `mo.md` cell before each
 finding: the question, the answer in one sentence, and the caveat.

@@ -12,7 +12,7 @@ interface Props extends ChartProps {
 }
 
 /** A cross-table with shaded cells; each selection's count shows in its colour. A click picks the cell, a second click unpicks it. */
-export function Matrix({ datasets, sets, onChoose, marks = [], rows, cols, measure, unit }: Props) {
+export function Matrix({ datasets, sets, onChoose, marks = [], focus, rows, cols, measure, unit }: Props) {
   const rowKeys = categories(rows, datasets);
   const colKeys = categories(cols, datasets);
   const cell = (r: string, c: string) => datasets.filter((d) => rows.of(d).includes(r) && cols.of(d).includes(c));
@@ -65,6 +65,7 @@ export function Matrix({ datasets, sets, onChoose, marks = [], rows, cols, measu
                     className={cn(
                       'flex h-12 w-full flex-col items-center justify-center rounded-md tabular-nums transition',
                       items.length ? 'cursor-pointer hover:ring-2 hover:ring-ring' : 'text-muted-foreground/50',
+                      focus?.type === 'cells' && focus.rows === rows.key && focus.cols === cols.key && focus.cells.some(([a, b]) => a === r && b === c) && 'ring-2 ring-ring',
                     )}
                     style={{
                       background: `color-mix(in oklab, var(--base-mark) ${Math.round(6 + shade * (sets.length ? 40 : 72))}%, transparent)`,

@@ -20,3 +20,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/explore_kit"]
+
+# Notebooks here open ready to read, and pick up fixes to the kit without a restart.
+[tool.marimo.runtime]
+auto_instantiate = true
+auto_reload = "lazy"

@@ -43,3 +43,54 @@ def test_bins_partition_the_values(df):
 def test_list_categories(df):
     m = kit.in_category(df, "tag", "noisy")
     assert m.sum() == df["tags"].apply(lambda t: "noisy" in t).sum()
+
+
+# ---- every example View must draw, with and without selections ----
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SPEC_TS = Path(__file__).resolve().parents[2] / "site" / "src" / "lib" / "spec.ts"
+
+
+def _site_specs() -> list[dict]:
+    """The example Views' specs, read from the site so the two cannot drift apart."""
+    out = []
+    for lit in re.findall(r"spec: (\{ kind: [^}]*\})", SPEC_TS.read_text()):
+        js = re.sub(r"(\w+):", r'"\1":', lit).replace("'", '"')
+        out.append(json.loads(js))
+    return out
+
+
+SPECS = _site_specs()
+SELECTION = [{"id": "A", "steps": [
+    {"id": "filter", "rule": {"type": "filter", "platforms": ["ULS"], "location": "all", "methods": "any"}},
+]}]
+
+
+def test_specs_found():
+    assert len(SPECS) >= 15
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=lambda s: "-".join(str(v) for v in s.values() if isinstance(v, str)))
+@pytest.mark.parametrize("selections", [[], SELECTION], ids=["plain", "selected"])
+def test_chart_draws(df, spec, selections):
+    d = kit.apply_selections(df, selections)
+    out = kit.chart(d, spec, kit.descriptors())
+    if out is not None and hasattr(out, "to_dict"):
+        out.to_dict()  # validates the Altair spec and serialises the data
+
+
+def test_notebook_runs(tmp_path):
+    """A notebook made from a View runs top to bottom without errors."""
+    from explore_kit.links import View
+    from explore_kit.notebook import render
+
+    view = View(id="test", snapshot=kit.load().attrs["snapshot"], selections=SELECTION, spec=SPECS[0], title="Test")
+    nb = tmp_path / "nb.py"
+    nb.write_text(render(view, None))
+    r = subprocess.run([sys.executable, str(nb)], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-2000:]

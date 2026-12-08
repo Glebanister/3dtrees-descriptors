@@ -20,7 +20,7 @@ const BASE = 'var(--base-mark)';
  * Horizontal bars, one per category, split by `color`. Each selection adds a thin bar
  * in its colour under the bar it shares.
  */
-export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color, measure, unit, normalize, top }: Props) {
+export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows, color, measure, unit, normalize, top }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const rowKeys = categories(rows, datasets, top);
@@ -99,7 +99,14 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
                       width={Math.max(w - 1, 0.5)}
                       height={18}
                       fill={color ? colorOf(color, ck, ci) : BASE}
-                      opacity={sets.length ? 0.5 : 0.9}
+                      opacity={
+                        (focus?.type === 'cats' && focus.dim === rows.key && focus.values.includes(r)) ||
+                        (focus?.type === 'cells' && focus.rows === rows.key && focus.cells.some(([a, c]) => a === r && (!color || c === ck)))
+                          ? 1
+                          : sets.length
+                            ? 0.5
+                            : 0.9
+                      }
                       className="cursor-pointer hover:opacity-100"
                       onClick={(e) =>
                         color

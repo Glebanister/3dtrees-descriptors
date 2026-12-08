@@ -7,6 +7,7 @@ import type { Dataset, DescriptorDef } from '@/lib/types';
 import { defaultSpec, type ChartKind, type ChartSpec } from '@/lib/spec';
 import {
   evaluate,
+  isEmptyFilter,
   newSelection,
   SELECTION_IDS,
   toggle,
@@ -233,6 +234,13 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
           if (old) return { ...sel, steps: sel.steps.map((st) => (st === old ? { ...st, rule: next, source, paused: false } : st)), paused: false };
           return { ...sel, steps: [...sel.steps, { id: `s${Date.now().toString(36)}`, rule: next, view, source }], paused: false };
         });
+        // Taking out the last pick of an unfiltered selection leaves nothing to select: drop it,
+        // rather than keep a selection that holds the whole Catalog.
+        const emptied = selections.find((x) => x.id === active && x.steps.length === 1 && isEmptyFilter(x.steps[0].rule));
+        if (emptied) {
+          selections = selections.filter((x) => x !== emptied);
+          return { ...s, selections, active: selections[0]?.id ?? null };
+        }
         return { ...s, selections, active };
       }),
     addSelection: () =>

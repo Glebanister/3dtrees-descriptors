@@ -46,7 +46,7 @@ __generated_with = "0.26.1"
 app = marimo.App(width="medium")
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     import marimo as mo
 
@@ -55,7 +55,7 @@ def _():
     return kit, mo
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
     # ${o.title}
@@ -69,7 +69,7 @@ def _(mo):
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(kit):
     # The View and the selections, exactly as on the site. Rules, not ids: they still
     # hold on a newer snapshot.

@@ -97,7 +97,15 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
     const [xa, xb] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)];
     const [ya, yb] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)];
     setBox(null);
-    if (xb - xa < 4 && yb - ya < 4) return;
+    if (xb - xa < 4 && yb - ya < 4) {
+      // A ⌘-click, not a drag: inside a picked area it takes that area out.
+      const ll = projection.invert?.([(box.x1 - view.x) / view.k, (box.y1 - view.y) / view.k]);
+      if (!ll || !(e.metaKey || e.ctrlKey)) return;
+      const [lon, lat] = ll;
+      const inPicked = marks.some((mk) => mk.rule.type === 'box' && mk.rule.boxes.some(([w, so, ea, n]) => lon >= w && lon <= ea && lat >= so && lat <= n));
+      if (inPicked) onChoose({ ...choice({ type: 'box', boxes: [[lon, lat, lon, lat]] }, [], 'Map area', e), select: true });
+      return;
+    }
     // The box in lon/lat: sample its edge back through the projection.
     const lons: number[] = [];
     const lats: number[] = [];
@@ -201,7 +209,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
                   strokeOpacity={dim ? 0.35 : 1}
                   vectorEffect="non-scaling-stroke"
                   className="cursor-pointer"
-                  onMouseDown={(e) => mode === 'pan' && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.stopPropagation()}
+                  onMouseDown={(e) => ((mode === 'pan' && !e.shiftKey) || e.metaKey || e.ctrlKey) && e.stopPropagation()}
                   onClick={(e) => {
                     if (e.metaKey || e.ctrlKey) onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], `#${d.id}`, e));
                     else openCard(d.id, { x: e.clientX + 8, y: e.clientY + 8 });

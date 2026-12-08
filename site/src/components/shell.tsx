@@ -17,7 +17,7 @@ import {
   type MethodFilter,
   type Rule,
 } from '@/lib/selection';
-import { cn } from '@/lib/utils';
+import { cn, copyText } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
 import { Inspector } from './inspector';
 import { MOD } from '@/charts/common';
@@ -362,7 +362,7 @@ function ShareLink() {
       variant="outline"
       title="Copy a link to this page as you see it: selections, settings and dashboard"
       onClick={() => {
-        navigator.clipboard.writeText(window.location.href).catch(() => undefined);
+        copyText(window.location.href);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }}

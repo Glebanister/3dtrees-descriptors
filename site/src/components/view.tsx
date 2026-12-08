@@ -26,7 +26,7 @@ import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
 import { evaluate, type Evaluated, type Rule } from '@/lib/selection';
 import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, pairIndex, preset as findPreset, sameSpec, scatterPairs, type ChartSpec, type ScatterPair } from '@/lib/spec';
 import type { Dataset, DescriptorDef } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, copyText } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
 
 export interface ViewProps {
@@ -194,7 +194,7 @@ function ShareButton({ viewKey }: { viewKey: string }) {
       active={done}
       onClick={() => {
         const url = `${window.location.origin}/view/${encodeURIComponent(viewKey)}${window.location.search}`;
-        navigator.clipboard.writeText(url).catch(() => undefined);
+        copyText(url);
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}
@@ -212,7 +212,7 @@ function CopyLine({ text }: { text: string }) {
       <button
         aria-label="Copy"
         onClick={() => {
-          navigator.clipboard.writeText(text).catch(() => undefined);
+          copyText(text);
           setDone(true);
           setTimeout(() => setDone(false), 1500);
         }}

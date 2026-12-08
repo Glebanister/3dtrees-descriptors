@@ -236,7 +236,7 @@ export const PRESETS: Preset[] = [
     id: 'world-biome',
     short: 'Biomes vs world forest',
     title: 'Which forest biomes does the Catalog miss?',
-    howToRead: 'Per RESOLVE biome: its share of the world’s forest (grey) and of our Datasets. The ratio says how over- or under-represented it is.',
+    howToRead: 'Per RESOLVE biome: how much rarer (bar to the left) or more common (to the right) it is among our Datasets than in the world’s forest. The right column gives the ratio and its share of the world’s forest.',
     example:
       'If tropical moist broadleaf forest is 40% of the world’s forest but 3% of our Datasets (×0.08), a model trained on the Catalog has barely seen the forest type that holds most of the world’s trees. World forest = Hansen tree cover 2000 ≥ 30%, sampled by area.',
     try: ['Count by area: do the big drone scans fill the gaps?', 'Select verified locations only: does the picture hold?'],
@@ -265,7 +265,7 @@ export const PRESETS: Preset[] = [
     short: 'World regions vs world',
     title: 'Which parts of the world are missing?',
     howToRead: 'World regions (LSIB): their share of the world’s forest against ours.',
-    example: 'Regions with a large grey bar and no Catalog bar are forests we have never scanned.',
+    example: 'Regions with a long bar to the left, or “none” in the ratio column, are forests we have barely or never scanned.',
     hot: 6,
     spec: { kind: 'world', variable: 'ref:region', measure: 'count', top: 16 },
   },
@@ -317,7 +317,7 @@ export const PRESETS: Preset[] = [
     id: 'world-alphaearth-type',
     short: 'AlphaEarth forest types',
     title: 'Which kinds of forest, as seen from space, do we miss?',
-    howToRead: 'Per AlphaEarth forest type (k-means on world forest embeddings): its share of the world’s forest (grey) and of our Datasets.',
+    howToRead: 'Per AlphaEarth forest type (k-means on world forest embeddings): how much rarer (bar to the left) or more common (to the right) it is among our Datasets than in the world’s forest.',
     example: 'Types with a world share but no Datasets are forest the Catalog has never scanned, whatever their biome label says.',
     hot: 3,
     spec: { kind: 'world', variable: 'ref:alphaearth_type', measure: 'count', top: 40 },
@@ -460,7 +460,7 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
     case 'outliers':
       return `Values more than ${spec.threshold} robust deviations from the median of ${spec.baseline ? `their ${d(spec.baseline)}` : 'all Datasets'}.`;
     case 'world':
-      return `Per bin of ${d(spec.variable)}: its share of the world’s forest (grey) and of our ${spec.measure === 'area' ? 'scanned area' : 'Datasets'}.`;
+      return `Per bin of ${d(spec.variable)}: how much rarer (bar to the left) or more common (to the right) it is in our ${spec.measure === 'area' ? 'scanned area' : 'Datasets'} than in the world’s forest. The right column gives the ratio and the bin’s share of the world’s forest.`;
     case 'gaps':
       return `${spec.cols ? 'Bin pairs' : 'Bins'} ranked by world forest share minus our ${spec.measure === 'area' ? 'area' : 'Dataset'} share; the ${spec.limit} largest gaps.`;
     case 'scatter': {

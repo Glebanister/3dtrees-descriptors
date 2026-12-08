@@ -8,7 +8,7 @@ import pandas as pd
 
 from .dims import in_category
 
-COLORS = {"A": "#D55E00", "B": "#7B3FA0", "C": "#1B9E77"}
+COLORS = {"A": "#D7191C", "B": "#3A0CA3", "C": "#8C510A"}
 
 
 def mask(df: pd.DataFrame, rule: dict) -> pd.Series:

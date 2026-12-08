@@ -32,7 +32,7 @@ export interface Step {
 export type SelectionId = 'A' | 'B' | 'C';
 export const SELECTION_IDS: SelectionId[] = ['A', 'B', 'C'];
 /** Kept apart from the platform colours. */
-export const SELECTION_COLOR: Record<SelectionId, string> = { A: '#D55E00', B: '#7B3FA0', C: '#1B9E77' };
+export const SELECTION_COLOR: Record<SelectionId, string> = { A: '#D7191C', B: '#3A0CA3', C: '#8C510A' };
 
 export interface Selection {
   id: SelectionId;

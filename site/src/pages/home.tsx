@@ -9,11 +9,14 @@ import { KIND_LABEL, PRESETS } from '@/lib/spec';
 import { AddView, KIND_ICON } from './mine';
 import { useExplore } from '@/state/explore';
 import { ourShares, worldShares } from '@/lib/world';
+import { MOD } from '@/charts/common';
+import { usePageTitle } from '@/lib/utils';
 
 export function HomePage() {
   const { all, descriptors, world, state, openCard, lastSession, restore } = useExplore();
   const navigate = useNavigate();
   const list = useSnapshotList();
+  usePageTitle(undefined);
   const info = list.data?.snapshots.find((s) => s.id === state?.snapshot);
 
   const stats = useMemo(() => {
@@ -184,15 +187,16 @@ export function HomePage() {
           <ol className="list-decimal space-y-1.5 pl-5 text-sm">
             <li>Pick an example (here or on the left) and write down a guess first, e.g. “most ULS data is from Europe”.</li>
             <li>
-              Click a bar, cell, range or map area to start <strong>selection A</strong>; clicks in other charts narrow it. Start
-              B and C on the right to compare groups: every chart shows all three in their colours.
+              Click a bar, cell, range or map area to see its Datasets. {MOD}-click it to pick it for{' '}
+              <strong>selection A</strong>; {MOD}-clicks in other charts narrow it. Start B and C on the right to compare
+              groups: every chart shows all three in their colours.
             </li>
             <li>
               Change any setting, add Views to <Link to="/dashboard" className="link">the dashboard</Link> or build new ones there, and
               continue in a marimo notebook when the site runs out.
             </li>
             <li>
-              When you find something, press <strong>Copy link</strong> and share it with one sentence. The link opens the same
+              When you find something, press <strong>Share</strong> and send the link with one sentence. The link opens the same
               page, selections, dashboard and data for everyone.
             </li>
           </ol>

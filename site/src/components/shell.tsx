@@ -161,6 +161,8 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
   const { state, descriptors, setActive, updateSelection, removeSelection, setInspect, all } = useExplore();
   const sel = ev.selection;
   const active = state?.active === sel.id;
+  // An unused filter step stays folded once the selection has picks.
+  const [filterOpen, setFilterOpen] = useState(false);
   const setStep = (stepId: string, patch: Partial<{ paused: boolean; rule: Rule }>) =>
     updateSelection(sel.id, (s) => ({ ...s, steps: s.steps.map((st) => (st.id === stepId ? { ...st, ...patch } : st)) }));
   const removeStep = (stepId: string) => updateSelection(sel.id, (s) => ({ ...s, steps: s.steps.filter((st) => st.id !== stepId) }));
@@ -205,8 +207,15 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
               <div className="flex items-start gap-1.5">
                 <span className="mt-0.5 w-7 shrink-0 text-[10px] text-muted-foreground uppercase">{i === 0 ? 'from' : 'and'}</span>
                 <div className="min-w-0 flex-1">
-                  {st.rule.type === 'filter' ? (
-                    <FilterEditor rule={st.rule} onChange={(rule) => setStep(st.id, { rule })} />
+                  {st.rule.type === 'filter' && isEmptyFilter(st.rule) && sel.steps.length > 1 && !filterOpen ? (
+                    <div className="flex items-center gap-2 leading-snug whitespace-nowrap">
+                      All Datasets
+                      <button title="Filter by platform, location or Methods" onClick={(e) => (e.stopPropagation(), setFilterOpen(true))} className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                        Add filter
+                      </button>
+                    </div>
+                  ) : st.rule.type === 'filter' ? (
+                    <FilterEditor rule={st.rule} alone={sel.steps.length === 1} onChange={(rule) => setStep(st.id, { rule })} />
                   ) : (
                     <>
                       <div className={cn('leading-snug', st.paused && 'line-through')}>{describe(st.rule, descriptors)}</div>
@@ -252,7 +261,7 @@ function RailIcon({ label, onClick, children, small }: { label: string; onClick:
   );
 }
 
-function FilterEditor({ rule, onChange }: { rule: Extract<Rule, { type: 'filter' }>; onChange: (r: Rule) => void }) {
+function FilterEditor({ rule, alone, onChange }: { rule: Extract<Rule, { type: 'filter' }>; alone: boolean; onChange: (r: Rule) => void }) {
   const toggle = (p: string) => {
     const set = new Set(rule.platforms);
     if (set.has(p)) set.delete(p);
@@ -301,7 +310,7 @@ function FilterEditor({ rule, onChange }: { rule: Extract<Rule, { type: 'filter'
           <option value="none">No Method output</option>
         </select>
       </div>
-      {isEmptyFilter(rule) && <div className="text-[10px] text-muted-foreground">Nothing yet: {MOD}-click a chart, or set a filter above.</div>}
+      {alone && isEmptyFilter(rule) && <div className="text-[10px] text-muted-foreground">Nothing yet: {MOD}-click a chart, or set a filter above.</div>}
     </div>
   );
 }

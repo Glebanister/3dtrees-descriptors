@@ -160,7 +160,7 @@ finding: the question, the answer in one sentence, and the caveat.
   (`status`). Every chart on the site does; do the same.
 - Check outliers before trusting a pattern: look at the Datasets themselves
   (`kit.dataset_url(id)` opens one in the 3D viewer).
-- Selections are drawn in fixed colours: A `#D55E00`, B `#7B3FA0`, C `#1B9E77`.
+- Selections are drawn in fixed colours: A `#D7191C` (red), B `#3A0CA3` (indigo), C `#8C510A` (brown), chosen to differ from the platform and Method colours.
   Platforms: TLS `#0072B2`, ULS `#E69F00`, MLS `#009E73`.
 - When a finding matters, suggest turning it into a View or selection on the site, and
   name the link the person should copy to share it.

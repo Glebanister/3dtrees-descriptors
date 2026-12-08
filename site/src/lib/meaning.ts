@@ -28,7 +28,6 @@ export const METHOD_COLOR: Record<string, string> = {
   forestmamba: '#56B4E9',
 };
 
-export const SELECTED_COLOR = '#D55E00';
 
 export const LOCATION_LABEL: Record<string, string> = {
   crs_verified_core: 'Verified',

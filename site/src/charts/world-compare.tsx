@@ -151,11 +151,6 @@ export function WorldCompare({ datasets, sets, onChoose, marks = [], focus, dim,
                     opacity={sets.length ? 0.45 : 0.85}
                   />
                 )}
-                {r === -Infinity && (
-                  <text x={xr - 4} y={cy} dy="0.35em" textAnchor="end" fontSize={10} className="fill-foreground font-medium">
-                    none
-                  </text>
-                )}
                 {sets.map((s) => {
                   if (!s.members.size) return null;
                   const rs = logRatio(setShares[s.selection.id]?.get(k) ?? 0, w);

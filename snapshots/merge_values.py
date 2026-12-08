@@ -21,6 +21,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -139,6 +140,10 @@ def main() -> int:
     snap_id = f"{dt.date.today().isoformat()}-{hashlib.sha256(json.dumps(core, sort_keys=True).encode()).hexdigest()[:4]}"
     out = args.snapshots / snap_id
     out.mkdir(parents=True, exist_ok=True)
+    # Everything else in the base (world references, AlphaEarth outputs) carries over unchanged.
+    for f in base_dir.iterdir():
+        if f.is_file() and f.name not in ("datasets.json", "manifest.json"):
+            shutil.copy2(f, out / f.name)
     (out / "datasets.json").write_text(json.dumps(data, separators=(",", ":")))
     code_versions = sorted({b.get("code_version") for b in values.values()})
     manifest = {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, Minus, Plus, X } from 'lucide-react';
 import { MOD } from '@/charts/common';
 import { holds, SELECTION_COLOR, SELECTION_IDS } from '@/lib/selection';
@@ -27,6 +27,17 @@ export function Inspector() {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [setInspect]);
+  // A press outside closes it but still reaches the page, so a chart drag works while it is open.
+  const box = useRef<HTMLDivElement>(null);
+  const open = !!inspect;
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setInspect(null);
+    };
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+  }, [open, setInspect]);
 
   const datasets = useMemo(
     () =>
@@ -52,8 +63,8 @@ export function Inspector() {
 
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={close} />
       <div
+        ref={box}
         role="dialog"
         aria-label={inspect.title}
         className="fixed z-50 flex flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-xl"

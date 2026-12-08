@@ -17,7 +17,7 @@ export function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'view';
 }
 
-const REPO = 'git+ssh://git@github.com/Glebanister/3dtrees-descriptors.git#subdirectory=research';
+export const REPO = 'git+ssh://git@github.com/Glebanister/3dtrees-descriptors.git@explore-site-stage-1#subdirectory=research';
 
 /** JSON as a Python literal, indented like json.dumps(indent=4). */
 function py(v: unknown): string {

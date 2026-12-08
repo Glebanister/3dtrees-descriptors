@@ -7,7 +7,7 @@ import re
 
 from .links import View
 
-REPO = "git+ssh://git@github.com/Glebanister/3dtrees-descriptors.git#subdirectory=research"
+REPO = "git+ssh://git@github.com/Glebanister/3dtrees-descriptors.git@explore-site-stage-1#subdirectory=research"
 
 
 def slug(s: str) -> str:

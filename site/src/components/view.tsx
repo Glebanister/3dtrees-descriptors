@@ -12,7 +12,7 @@ import { OutlierTable } from '@/charts/outliers';
 import { StackedBars } from '@/charts/stacked-bars';
 import { WorldMap } from '@/charts/world-map';
 import { categories, colorOf, dimGroups, getDim, labelOf, type DimKey } from '@/lib/dims';
-import { download, slug, toMarimo } from '@/lib/export';
+import { download, REPO, slug, toMarimo } from '@/lib/export';
 import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, plural } from '@/lib/format';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
@@ -214,10 +214,10 @@ function MarimoDialog({
   }, [open, state, viewKey, title, spec]);
 
   const ask = live.length >= 2
-    ? `In notebooks/${file}, how do selections ${live.length === 2 ? live.map((s) => s.id).join(' and ') : `${live.slice(0, -1).map((s) => s.id).join(', ')} and ${live[live.length - 1].id}`} differ? Compare every descriptor within each platform and tell me what stands out, with the caveats.`
+    ? `How do selections ${live.length === 2 ? live.map((s) => s.id).join(' and ') : `${live.slice(0, -1).map((s) => s.id).join(', ')} and ${live[live.length - 1].id}`} differ? Compare every descriptor within each platform and tell me what stands out, with the caveats.`
     : live.length === 1
-      ? `In notebooks/${file}, what makes selection ${live[0].id} different from the rest of its platform? Check whether it is one Collection or many.`
-      : `In notebooks/${file}, what explains the shape of this chart? Look at the outliers and the Collections behind them.`;
+      ? `What makes selection ${live[0].id} different from the rest of its platform? Check whether it is one Collection or many.`
+      : `What explains the shape of this chart? Look at the outliers and the Collections behind them.`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -245,28 +245,20 @@ function MarimoDialog({
           </div>
         </div>
 
-        <div className="space-y-3 text-sm">
-          <Step n={1} title="Once: get the research kit">
-            <p className="mb-1 text-xs text-muted-foreground">
-              Needs <a className="link" href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a> and
-              access to the 3dtrees-descriptors repository. <span className="font-mono">AGENTS.md</span> in it briefs the agent.
-            </p>
-            <CopyLine text="git clone git@github.com:Glebanister/3dtrees-descriptors.git && cd 3dtrees-descriptors/research && uv sync" />
-          </Step>
-          <Step n={2} title="Make the notebook from this View">
-            {link ? <CopyLine text={`uv run explore-notebook ${link} --name ${slug(title)}`} /> : <p className="text-xs text-muted-foreground">{err ?? 'Saving a link to this View…'}</p>}
-          </Step>
-          <Step n={3} title="Open it; it reloads whenever the agent edits it">
-            <CopyLine text={`uv run marimo edit --watch notebooks/${file}`} />
-          </Step>
-          <Step n={4} title="Ask your coding agent, in research/ in another terminal">
-            <CopyLine text="claude" />
-            <p className="mt-1 mb-1 text-xs text-muted-foreground">Then ask, for example:</p>
-            <CopyLine text={ask} />
-            <p className="mt-1 text-xs text-muted-foreground">
-              Other agents work too: they read the same <span className="font-mono">AGENTS.md</span>.
-            </p>
-          </Step>
+        <div className="space-y-2 text-sm">
+          <div className="font-medium">Run this in a terminal</div>
+          {link ? (
+            <CopyLine text={`uvx --from ${REPO} explore-pair ${link}`} />
+          ) : (
+            <p className="text-xs text-muted-foreground">{err ?? 'Saving a link to this View…'}</p>
+          )}
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            It gets the repository (into ~/3dtrees-descriptors, unless you run it inside a copy), writes the notebook, opens it in
+            marimo and starts Claude Code pairing on it, briefed by <span className="font-mono">AGENTS.md</span>. Needs{' '}
+            <a className="link" href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>, Claude Code and
+            your GitHub SSH key. Then ask it, for example:
+          </p>
+          <CopyLine text={ask} />
         </div>
 
         <details className="text-xs text-muted-foreground">
@@ -289,18 +281,6 @@ function MarimoDialog({
         </p>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return (
-    <div className="flex gap-3">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">{n}</span>
-      <div className="min-w-0 flex-1">
-        <div className="mb-1 font-medium">{title}</div>
-        {children}
-      </div>
-    </div>
   );
 }
 

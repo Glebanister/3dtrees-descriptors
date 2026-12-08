@@ -1,5 +1,6 @@
 """The site's chart kinds in Altair, from the same spec (site/src/lib/spec.ts):
-matrix, bars, histogram, map, outliers. A starting point: change them freely."""
+matrix, bars, histogram, map, outliers, world, gaps, scatter, coverage. A starting point: change
+them freely."""
 
 from __future__ import annotations
 
@@ -9,7 +10,11 @@ import numpy as np
 import pandas as pd
 
 from .data import descriptors as load_descriptors
-from .dims import categories, label
+from .data import neighbours as load_neighbours
+from .data import world as load_world
+from .data import world_points as load_world_points
+from .data import world_meta
+from .dims import REF, categories, dim_column, label
 from .quality import outliers as find_outliers
 from .selection import COLORS
 
@@ -101,4 +106,121 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
         keep = ["id", "title", "collection"] + [c for c in df.columns if re.fullmatch(r"in_[ABC]", c)]
         return o.merge(df[keep], on="id").head(spec.get("limit", 40))
 
+    if kind in ("world", "gaps"):
+        keys = [spec["variable"]] if kind == "world" else [spec["rows"], *([spec["cols"]] if spec.get("cols") else [])]
+        shares = world_shares(df, keys, measure)
+        if kind == "world":
+            k = _col(keys[0])
+            t = shares.melt(id_vars=[k], var_name="who", value_name="share")
+            return alt.Chart(t).mark_bar().encode(
+                y=alt.Y(f"{k}:N", sort=None, title=label(keys[0])), x=alt.X("share:Q", axis=alt.Axis(format="%")),
+                yOffset="who:N", color=alt.Color("who:N", title=None), tooltip=[k, "who", alt.Tooltip("share:Q", format=".1%")],
+            )
+        against = spec.get("against") or "catalog"
+        against = against if against in shares else "catalog"
+        shares["missing"] = shares["world"] - shares[against]
+        return shares[shares["missing"] > 0].sort_values("missing", ascending=False).head(spec.get("limit", 25))
+
+    if kind == "scatter":
+        x, y = spec["x"], spec["y"]
+        t = df[df[x].notna() & df[y].notna()].copy()
+        if spec.get("color") and sel is None:
+            t = _with(t, df, spec["color"], how="left")
+        pts = alt.Chart(t).mark_circle(size=24, opacity=0.8).encode(
+            x=alt.X(f"{x}:Q", scale=alt.Scale(type="log" if spec.get("logX") else "linear")),
+            y=alt.Y(f"{y}:Q", scale=alt.Scale(type="log" if spec.get("logY") else "linear")),
+            color=colour(spec.get("color")), tooltip=["id", "title", x, y],
+        )
+        if spec.get("diagonal"):
+            hi = float(max(t[x].max(), t[y].max())) if len(t) else 1.0
+            line = alt.Chart(pd.DataFrame({x: [0.0, hi], y: [0.0, hi]})).mark_line(strokeDash=[4, 3], color="#94a3b8").encode(x=f"{x}:Q", y=f"{y}:Q")
+            return pts + line
+        return pts
+
+    if kind == "coverage":
+        pts = coverage_points(df, spec.get("reach", "close"), spec.get("against") or "catalog")
+        if spec.get("space") == "alphaearth":
+            xy = world_meta(df.attrs.get("snapshot"))["alphaearth"]["xy"]
+            pts["x"] = [p[0] if p else None for p in xy]
+            pts["y"] = [p[1] if p else None for p in xy]
+            # A sample: Altair embeds the data, and 5000 points show the cloud's shape.
+            pts = pts.dropna(subset=["x"])
+            pts = pts.sample(min(5000, len(pts)), random_state=0)[["x", "y", "covered"]]
+            cloud = alt.Chart(pts).mark_circle(size=4, opacity=0.25).encode(
+                x=alt.X("x:Q", title="AlphaEarth space, x"), y=alt.Y("y:Q", title="AlphaEarth space, y"),
+                color=alt.Color("covered:N", scale=alt.Scale(domain=[True, False], range=["#94a3b8", "#ea580c"]), title="Has an analogue"),
+            )
+            ours = df[df["alphaearth_x"].notna()]
+            dots = alt.Chart(ours).mark_circle(size=22, color="#111827").encode(x="alphaearth_x:Q", y="alphaearth_y:Q", tooltip=["id", "title"])
+            return (cloud + dots).properties(width=700, height=460)
+        pts["cell_lon"] = np.floor(pts["lon"] / 2) * 2 + 1
+        pts["cell_lat"] = np.floor(pts["lat"] / 2) * 2 + 1
+        cells = pts.groupby(["cell_lon", "cell_lat"]).agg(n=("covered", "size"), gap=("covered", lambda c: 1 - c.mean())).reset_index()
+        land = alt.Chart(alt.topo_feature(LAND, "land")).mark_geoshape(fill="#e5e7eb", stroke="white")
+        grid = alt.Chart(cells).mark_square(size=30, opacity=0.6).encode(
+            longitude="cell_lon:Q", latitude="cell_lat:Q",
+            color=alt.Color("gap:Q", scale=alt.Scale(range=["#94a3b8", "#ea580c"], domain=[0, 1]), title="Without an analogue"),
+            tooltip=["cell_lon", "cell_lat", "n", alt.Tooltip("gap:Q", format=".0%")],
+        )
+        ours = df[df["lon"].notna()]
+        dots = alt.Chart(ours).mark_circle(size=10, color="#111827").encode(longitude="lon:Q", latitude="lat:Q", tooltip=["id", "title"])
+        return (land + grid + dots).project("equalEarth").properties(width=800, height=420)
+
     raise ValueError(f"unknown chart kind {kind!r}")
+
+
+def coverage_points(df: pd.DataFrame, reach: str = "close", against: str = "catalog") -> pd.DataFrame:
+    """One row per world forest point with an embedding: lon, lat and `covered`, whether a
+    Dataset of `against` ("catalog" or a selection letter) lies within `reach` in AlphaEarth
+    space, as on the site's Coverage chart."""
+    snap = df.attrs.get("snapshot")
+    meta = world_meta(snap).get("alphaearth") or {}
+    if not meta.get("neighbours"):
+        raise ValueError("this snapshot has no AlphaEarth neighbours")
+    limit = (meta.get("reach") or {}).get(reach, meta["coverage_threshold"])
+    nb = load_neighbours(snap)
+    ids = df["id"] if against == "catalog" else df.loc[df[f"in_{against}"], "id"]
+    hit = nb[(nb["distance"] <= limit + 1e-9) & nb["id"].isin(set(ids))]["point"].unique()
+    pts = load_world_points(snap)
+    pts["point"] = np.arange(len(pts))
+    pts = pts[[c is not None for c in meta["coverage"]]].copy()
+    pts["covered"] = pts["point"].isin(hit)
+    return pts
+
+
+def coverage(df: pd.DataFrame, reach: str = "close") -> pd.Series:
+    """Share of world forest with an AlphaEarth analogue within `reach`, for the Catalog and
+    each applied selection."""
+    out = {"catalog": coverage_points(df, reach)["covered"].mean()}
+    for s in df.attrs.get("selections", []):
+        out[s] = coverage_points(df, reach, s)["covered"].mean()
+    return pd.Series(out, name=f"covered ({reach})")
+
+
+def world_shares(df: pd.DataFrame, keys: list[str], measure: str | None = None) -> pd.DataFrame:
+    """Share of the world forest and of our Datasets per bin (or bin pair) of reference dims
+    (`ref:<variable>`, as columns `ref_<variable>`): columns world, catalog and one per applied
+    selection, as on the site."""
+    w = load_world(df.attrs.get("snapshot"))
+    if w.empty:
+        raise ValueError("this snapshot has no world reference data")
+    vars_ = [k[len(REF):] for k in keys]
+    cols = [_col(k) for k in keys]
+    ws = w.dropna(subset=vars_).groupby(vars_).size()
+    out = (ws / ws.sum()).rename("world").reset_index().rename(columns=dict(zip(vars_, cols)))
+    t = pd.DataFrame({"id": df["id"], **{c: dim_column(df, k) for c, k in zip(cols, keys)}, "weight": df["bbox_area_ha"].fillna(0) if measure else 1.0})
+    t = t.dropna(subset=cols)
+
+    def ours(ids) -> pd.Series:
+        s = t[t["id"].isin(ids)].groupby(cols)["weight"].sum()
+        return s / s.sum() if s.sum() else s
+
+    groups = {"catalog": df["id"]} | {s: df.loc[df[f"in_{s}"], "id"] for s in df.attrs.get("selections", [])}
+    for name, ids in groups.items():
+        out = out.merge(ours(ids).rename(name).reset_index(), on=cols, how="outer")
+    return out.fillna(0.0)
+
+
+def _col(key: str) -> str:
+    """Column name of a reference dim (`ref:biome` -> `ref_biome`): Altair cannot take colons."""
+    return key.replace(REF, "ref_", 1)

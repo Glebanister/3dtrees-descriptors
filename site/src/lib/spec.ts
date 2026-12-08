@@ -16,7 +16,13 @@ export type ChartSpec =
   | { kind: 'world'; variable: DimKey; measure: Measure; top: number }
   /** Bins (one variable, or a pair) where the world forest holds more than we do. `against`: 'catalog' or a selection id. */
   | { kind: 'gaps'; rows: DimKey; cols: DimKey | null; measure: Measure; limit: number; against?: string }
-  | { kind: 'scatter'; x: string; y: string; color: DimKey | null; logX: boolean; logY: boolean; diagonal: boolean };
+  | { kind: 'scatter'; x: string; y: string; color: DimKey | null; logX: boolean; logY: boolean; diagonal: boolean }
+  /**
+   * World forest with no Dataset like it (AlphaEarth): on the map (`space: 'map'`, cells of world
+   * forest) or in AlphaEarth space (a 2D UMAP). `reach`: how similar counts as an analogue.
+   * `against`: whose gaps to draw, 'catalog' or a selection id (a view choice, like Gaps').
+   */
+  | { kind: 'coverage'; space: 'map' | 'alphaearth'; reach: 'close' | 'medium' | 'far'; color: DimKey | null; against?: string };
 
 export type ChartKind = ChartSpec['kind'];
 
@@ -82,7 +88,6 @@ export const PRESETS: Preset[] = [
     example:
       'If TLS peaks near 60,000 pts/m² and ULS near 800, a model trained on TLS sees about 70× more detail per square metre than it will on drone data. Density is per square metre of footprint, the ground the points actually cover.',
     try: ['Select the densest TLS Datasets: are they single trees or plots?'],
-    hot: 7,
     spec: { kind: 'histogram', descriptor: 'point_density_m2', color: null, facet: 'platform', log: true, bins: 28 },
   },
   {
@@ -109,7 +114,7 @@ export const PRESETS: Preset[] = [
     example:
       'If the Methods count about as many trees per hectare but the F1 sits near 0.5, they agree on how many trees there are, not on which points belong to which tree. Tree-level descriptors then depend on the Method you pick.',
     try: ['Select F1 below 0.3: which platforms and campaigns are they?', 'Compare with the stem-density scatter: do the low-F1 Datasets also disagree on counts?'],
-    hot: 6,
+    hot: 7,
     spec: { kind: 'histogram', descriptor: 'agreement_with_others[segmentanytree]', color: 'platform', facet: null, log: false, bins: 20 },
   },
   {
@@ -253,7 +258,6 @@ export const PRESETS: Preset[] = [
     howToRead: 'WorldClim mean annual temperature: world forest share per bin against ours.',
     example: 'A Catalog piled up at 5–10 °C with the warm bins near empty describes temperate Europe, not the world’s forests.',
     try: ['Switch the variable to annual precipitation.'],
-    hot: 3,
     spec: { kind: 'world', variable: 'ref:temp_mean_c', measure: 'count', top: 16 },
   },
   {
@@ -262,7 +266,7 @@ export const PRESETS: Preset[] = [
     title: 'Which parts of the world are missing?',
     howToRead: 'World regions (LSIB): their share of the world’s forest against ours.',
     example: 'Regions with a large grey bar and no Catalog bar are forests we have never scanned.',
-    hot: 1,
+    hot: 6,
     spec: { kind: 'world', variable: 'ref:region', measure: 'count', top: 16 },
   },
   {
@@ -287,6 +291,38 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'scatter', x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true },
   },
   {
+    id: 'coverage-map',
+    short: 'Where we have no analogue',
+    title: 'Where on Earth does the Catalog have no analogue?',
+    howToRead:
+      'Each cell is 2° of the world’s forest. Orange: the share of its forest that no Dataset of ours resembles from space (AlphaEarth). Dots are our Datasets.',
+    example:
+      'AlphaEarth sums up a year of satellite imagery per 10 m pixel. An orange Andes means no Dataset of ours sits in forest that looks like it, so what we learn from the Catalog may not carry over there. A Dataset can cover forest on another continent: likeness, not distance, decides.',
+    try: ['Click an orange cell: which Datasets come closest to it?', 'Select one platform: how much of the world does ULS alone cover?', 'Set reach to Far: which gaps stay?'],
+    hot: 1,
+    spec: { kind: 'coverage', space: 'map', reach: 'close', color: 'platform' },
+  },
+  {
+    id: 'coverage-space',
+    short: 'AlphaEarth space',
+    title: 'Which kinds of forest, seen from space, have we never scanned?',
+    howToRead:
+      'Every world forest point placed by how it looks from space (a 2D map of AlphaEarth embeddings): grey is all world forest, orange the part with no analogue in the Catalog. Dots are our Datasets.',
+    example:
+      'Near points look alike from space across a year: canopy, phenology, terrain. A dense orange patch is a common kind of forest we have never scanned; our dots crowded into one corner mean we scan one kind of forest many times.',
+    try: [`Lasso the dots near an orange patch: where are they, and what platform?`, 'Make a selection of one country: which part of the cloud does it cover?'],
+    spec: { kind: 'coverage', space: 'alphaearth', reach: 'close', color: 'platform' },
+  },
+  {
+    id: 'world-alphaearth-type',
+    short: 'AlphaEarth forest types',
+    title: 'Which kinds of forest, as seen from space, do we miss?',
+    howToRead: 'Per AlphaEarth forest type (k-means on world forest embeddings): its share of the world’s forest (grey) and of our Datasets.',
+    example: 'Types with a world share but no Datasets are forest the Catalog has never scanned, whatever their biome label says.',
+    hot: 3,
+    spec: { kind: 'world', variable: 'ref:alphaearth_type', measure: 'count', top: 40 },
+  },
+  {
     id: 'map-location-check',
     short: 'Where, by location check',
     title: 'Where do LiDAR and map heights disagree?',
@@ -305,13 +341,14 @@ export const KIND_LABEL: Record<ChartKind, string> = {
   bars: 'Bars',
   histogram: 'Histogram',
   map: 'Map',
+  coverage: 'Coverage',
   outliers: 'Outliers',
   world: 'vs world',
   gaps: 'Gaps',
   scatter: 'Scatter',
 };
 
-export const KINDS: ChartKind[] = ['histogram', 'bars', 'matrix', 'map', 'outliers', 'world', 'gaps', 'scatter'];
+export const KINDS: ChartKind[] = ['histogram', 'bars', 'matrix', 'map', 'outliers', 'world', 'gaps', 'coverage', 'scatter'];
 
 /** What each kind is for, when choosing one. */
 export const KIND_HELP: Record<ChartKind, string> = {
@@ -323,6 +360,7 @@ export const KIND_HELP: Record<ChartKind, string> = {
   world: 'Compare the Catalog with the world’s forests on one reference map, e.g. biome or canopy height.',
   gaps: 'Rank the kinds of forest the Catalog under-samples most, by one or two reference maps.',
   scatter: 'Plot one descriptor against another, e.g. LiDAR vs map canopy height.',
+  coverage: 'See where the world’s forest has no Dataset like it from space (AlphaEarth), on the map or among all kinds of forest.',
 };
 
 /** How to read any chart of a kind, when an example's own text no longer fits. */
@@ -336,6 +374,8 @@ export const KIND_EXAMPLE: Record<ChartKind, string> = {
     'Grey is the share of the world’s forest in each bin (Hansen tree cover 2000 ≥ 30%, sampled by area); below it, the share of our Datasets read from the same map. ×0.2 means the bin holds 5 times less of the Catalog than of the world. JSD sums it up: 0 = same spread as the world, 1 = no overlap.',
   gaps: 'Each row is a bin (or a pair of bins) of the world’s forest. Rows are ranked by world share minus our share, so the top rows are the largest pieces of the world’s forest we under-sample. A click lists our Datasets in the bin.',
   scatter: 'Each point is one Dataset with both values. With the dashed line on, points on it agree; far from it they disagree. ⌘-drag to pick a box of points.',
+  coverage:
+    'A world forest point has an analogue when a Dataset’s AlphaEarth embedding (a year of satellite imagery, summed up) is within reach of its own. Orange is forest without one. With selections, switch whose gaps to draw; the line above gives each selection’s share of world forest covered.',
 };
 
 export function defaultSpec(kind: ChartKind): ChartSpec {
@@ -356,12 +396,15 @@ export function defaultSpec(kind: ChartKind): ChartSpec {
       return { kind, rows: 'ref:biome', cols: 'ref:canopy_height', measure: 'count', limit: 25 };
     case 'scatter':
       return { kind, x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true };
+    case 'coverage':
+      return { kind, space: 'map', reach: 'close', color: 'platform' };
   }
 }
 
 /** Same settings; which rows an outlier table lists (`scope`) is a view choice, not a setting. */
 export function sameSpec(a: ChartSpec, b: ChartSpec): boolean {
-  const plain = (s: ChartSpec) => JSON.stringify(s.kind === 'outliers' ? { ...s, scope: undefined } : s.kind === 'gaps' ? { ...s, against: undefined } : s);
+  const plain = (s: ChartSpec) =>
+    JSON.stringify(s.kind === 'outliers' ? { ...s, scope: undefined } : s.kind === 'gaps' || s.kind === 'coverage' ? { ...s, against: undefined } : s);
   return plain(a) === plain(b);
 }
 
@@ -392,6 +435,8 @@ export function autoTitle(spec: ChartSpec, descriptors: Named[], dimLabel: (k: D
       return `Under-sampled ${lower(dimLabel(spec.rows).replace(/ \(map\)$/, ''))}${spec.cols ? ` × ${lower(dimLabel(spec.cols).replace(/ \(map\)$/, ''))}` : ''}${spec.measure === 'area' ? ', by area' : ''}`;
     case 'scatter':
       return `${descLabel(spec.y)} vs ${lower(descLabel(spec.x))}`;
+    case 'coverage':
+      return `World forest without an analogue${spec.space === 'alphaearth' ? ', in AlphaEarth space' : ', on the map'}${spec.reach !== 'close' ? ` (${spec.reach} reach)` : ''}`;
   }
 }
 
@@ -410,6 +455,8 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
     }
     case 'map':
       return `One point per located Dataset, coloured by ${d(spec.color)}. Hollow points have approximate locations.`;
+    case 'coverage':
+      return `${spec.space === 'alphaearth' ? 'World forest placed by how it looks from space: grey all of it, orange the part' : 'Cells of world forest, orange by the share'} with no Dataset within ${spec.reach} reach in AlphaEarth; dots are our Datasets${spec.color ? `, coloured by ${d(spec.color)}` : ''}.`;
     case 'outliers':
       return `Values more than ${spec.threshold} robust deviations from the median of ${spec.baseline ? `their ${d(spec.baseline)}` : 'all Datasets'}.`;
     case 'world':

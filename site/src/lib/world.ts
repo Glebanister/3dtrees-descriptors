@@ -128,7 +128,8 @@ export function viewSources(spec: ChartSpec, world: WorldTable | null, descripto
     const desc = typeof id === 'string' ? descriptors.find((x) => x.id === id) : undefined;
     for (const [k, rec] of Object.entries(desc?.source_records ?? {})) out.set(k, rec);
   }
-  if (spec.kind === 'world' || spec.kind === 'gaps') for (const k of world?.forest_sources ?? []) fromWorld(k);
+  if (spec.kind === 'coverage') fromWorld('alphaearth');
+  if (spec.kind === 'world' || spec.kind === 'gaps' || spec.kind === 'coverage') for (const k of world?.forest_sources ?? []) fromWorld(k);
   if (out.size) fromWorld('earthengine');
   return [...out.values()];
 }

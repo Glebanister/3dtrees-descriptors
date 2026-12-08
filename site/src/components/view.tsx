@@ -14,6 +14,8 @@ import { WorldMap } from '@/charts/world-map';
 import { WorldCompare } from '@/charts/world-compare';
 import { GapsTable, type GapRow } from '@/charts/gaps';
 import { Scatter } from '@/charts/scatter';
+import { CoverageChart } from '@/charts/coverage';
+import { REACH_HELP, REACH_LABEL, REACHES, useNeighbours, type Reach } from '@/lib/coverage';
 import { jsd, ourShares, refVar, viewSources, worldShares, type Shares } from '@/lib/world';
 import type { SourceRecord } from '@/lib/types';
 import { categories, colorOf, dimGroups, getDim, labelOf, REF, type DimKey } from '@/lib/dims';
@@ -91,7 +93,7 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
   // world comparison would show a selection that is 100% the picked bin.
   const scopeSets = useMemo(
     () =>
-      spec.kind === 'outliers' || spec.kind === 'world' || spec.kind === 'gaps'
+      spec.kind === 'outliers' || spec.kind === 'world' || spec.kind === 'gaps' || spec.kind === 'coverage'
         ? shown
             .map((e) => evaluate({ ...e.selection, steps: e.selection.steps.filter((st) => st.view !== viewKey) }, all))
             .filter((e) => e.members.size > 0)
@@ -429,7 +431,9 @@ function useViewBody(
   focus?: Rule,
   scopeSets: Evaluated[] = sets,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
-  const { world } = useExplore();
+  const { world, state } = useExplore();
+  // Hooks run on every render, so the pairs load only when this view is a Coverage chart.
+  const nbQ = useNeighbours(spec.kind === 'coverage' ? state?.snapshot : null, world);
   // Kept in the spec, so the address carries it like any other setting.
   const outlierScope = spec.kind === 'outliers' ? (spec.scope ?? 'sets') : 'sets';
   const setOutlierScope = (scope: 'sets' | 'all') => spec.kind === 'outliers' && onSpec({ ...spec, scope });
@@ -712,6 +716,45 @@ function useViewBody(
         perSet: null,
       };
     }
+    case 'coverage': {
+      if (!world?.alphaearth?.neighbours) {
+        return {
+          chart: <p className="py-6 text-sm text-muted-foreground">This snapshot has no AlphaEarth neighbours. Pick a snapshot built with references/compare.py --alphaearth.</p>,
+          coverage: { shown: 0, total, missing: [] },
+          perSet: null,
+        };
+      }
+      const withEmb = all.filter((d) => d.values.alphaearth_x != null);
+      const cov: Coverage = { shown: withEmb.length, total, missing: [['without an AlphaEarth embedding (no location)', total - withEmb.length]] };
+      if (!nbQ.data)
+        return {
+          chart: <p className="py-6 text-sm text-muted-foreground">{nbQ.error ? (String(nbQ.error).includes('404') ? 'The API server is older than this snapshot and does not serve alphaearth_neighbours.bin yet: restart explore-api.' : `Could not load the neighbours: ${String(nbQ.error)}`) : 'Loading the AlphaEarth neighbours (10 MB)…'}</p>,
+          coverage: cov,
+          perSet: null,
+        };
+      const against = spec.against && scopeSets.some((s) => s.selection.id === spec.against) ? spec.against : 'catalog';
+      return {
+        chart: (
+          <CoverageChart
+            datasets={all}
+            sets={scopeSets}
+            onChoose={onChoose}
+            marks={marks}
+            focus={focus}
+            world={world}
+            nb={nbQ.data}
+            space={spec.space}
+            reach={spec.reach}
+            color={spec.color ? getDim(spec.color) : null}
+            against={against}
+            onAgainst={(k) => onSpec({ ...spec, against: k })}
+            height={full ? 460 : 320}
+          />
+        ),
+        coverage: cov,
+        perSet: shownIn(new Set(withEmb.map((d) => d.id))),
+      };
+    }
     case 'scatter': {
       const dx = descriptors.find((d) => d.id === spec.x);
       const dy = descriptors.find((d) => d.id === spec.y);
@@ -964,6 +1007,27 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
           <DimSelect label="Paired with" value={spec.cols} only={isRef} allowNone="Nothing" onChange={(cols) => onChange({ ...spec, cols })} />
           <MeasureSelect value={spec.measure} onChange={(measure) => onChange({ ...spec, measure })} />
           <Num label="Rows" value={spec.limit} min={5} max={200} onChange={(limit) => onChange({ ...spec, limit })} />
+        </>
+      );
+    case 'coverage':
+      return (
+        <>
+          <Field label="Space">
+            <select className={selectCls} value={spec.space} onChange={(e) => onChange({ ...spec, space: e.target.value as 'map' | 'alphaearth' })}>
+              <option value="map">Map</option>
+              <option value="alphaearth">AlphaEarth space</option>
+            </select>
+          </Field>
+          <Field label="Reach">
+            <select className={selectCls} value={spec.reach} title={REACH_HELP[spec.reach]} onChange={(e) => onChange({ ...spec, reach: e.target.value as Reach })}>
+              {REACHES.map((r) => (
+                <option key={r} value={r} title={REACH_HELP[r]}>
+                  {REACH_LABEL[r]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <DimSelect label="Colour" value={spec.color} allowNone="None" onChange={(color) => onChange({ ...spec, color })} />
         </>
       );
     case 'scatter':

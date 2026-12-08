@@ -23,6 +23,17 @@ const WORLD: [[number, number], [number, number]] = [
   [190, 78],
 ];
 
+/**
+ * Polygons drawn under the Datasets (e.g. cells of world forest), each with a `key`, a `fill` colour and a
+ * fill opacity `o`. Hovering one shows `tip(key)`; clicking it calls `onCell` (a click on a Dataset wins).
+ */
+export interface CellLayer {
+  data: FeatureCollection;
+  tip: (key: string) => React.ReactNode;
+  onCell: (key: string, e: MouseEvent) => void;
+  legend?: React.ReactNode;
+}
+
 const isDark = () => document.documentElement.classList.contains('dark');
 const inBox = (d: Dataset, [w, s, e, n]: Box) => d.lon != null && d.lat != null && d.lon >= w && d.lon <= e && d.lat >= s && d.lat <= n;
 
@@ -32,9 +43,9 @@ const inBox = (d: Dataset, [w, s, e, n]: Box) => d.lon != null && d.lat != null 
  * buttons to zoom, drag to pan; a click opens a Dataset's card. ⌘-drag (or select mode) picks an area,
  * ⌘-click a Dataset.
  */
-export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartProps & { color: Dim }) {
+export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = null }: ChartProps & { color: Dim | null; cells?: CellLayer | null }) {
   const { openCard } = useExplore();
-  const colorKeys = useMemo(() => categories(color, datasets), [color, datasets]);
+  const colorKeys = useMemo(() => (color ? categories(color, datasets) : []), [color, datasets]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const mapDiv = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -50,8 +61,8 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
   /** Dots as GeoJSON, with their look precomputed: the map only reads properties. */
   const dots = useMemo((): FeatureCollection => {
     const fill = (d: Dataset): string => {
-      const k = color.of(d)[0];
-      return k === undefined ? GREY : colorOf(color, k, colorKeys.indexOf(k));
+      const k = color?.of(d)[0];
+      return k === undefined || !color ? GREY : colorOf(color, k, colorKeys.indexOf(k));
     };
     return {
       type: 'FeatureCollection',
@@ -94,12 +105,14 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
   }, [marks]);
 
   // The latest props for the map's own event handlers, which are bound once.
-  const live = useRef({ dots, boxes, byId, sets, marks, datasets, onChoose, openCard, mode });
-  live.current = { dots, boxes, byId, sets, marks, datasets, onChoose, openCard, mode };
+  const live = useRef({ dots, boxes, byId, sets, marks, datasets, onChoose, openCard, mode, cells });
+  live.current = { dots, boxes, byId, sets, marks, datasets, onChoose, openCard, mode, cells };
 
   /** Sources and layers; added again whenever the style is swapped (light/dark). */
   const addLayers = (map: maplibregl.Map) => {
     if (map.getSource('dots')) return;
+    map.addSource('cells', { type: 'geojson', data: live.current.cells?.data ?? { type: 'FeatureCollection', features: [] } });
+    map.addLayer({ id: 'cells', type: 'fill', source: 'cells', paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': ['get', 'o'], 'fill-antialias': false } });
     map.addSource('boxes', { type: 'geojson', data: live.current.boxes });
     map.addSource('dots', { type: 'geojson', data: live.current.dots });
     map.addLayer({ id: 'boxes-fill', type: 'fill', source: 'boxes', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.06 } });
@@ -155,7 +168,14 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
       const edge = !f && near(e, 'boxes-edge');
       map.getCanvas().style.cursor = f || edge ? 'pointer' : live.current.mode === 'select' ? 'crosshair' : '';
       const d = f && live.current.byId.get(f.properties.id as number);
-      if (!d) return setTip(null);
+      if (!d) {
+        const cell = !edge && live.current.cells && near(e, 'cells');
+        if (cell) {
+          map.getCanvas().style.cursor = 'pointer';
+          return setTip({ ...localPoint(e.originalEvent, mapDiv.current), content: live.current.cells!.tip(cell.properties.key as string) });
+        }
+        return setTip(null);
+      }
       setTip({
         ...localPoint(e.originalEvent, mapDiv.current),
         content: (
@@ -198,10 +218,11 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
         return;
       }
       // A ⌘-click inside a picked area takes that area out.
-      if (!(ev.metaKey || ev.ctrlKey)) return;
       const { lng, lat } = e.lngLat;
       const inPicked = marks.some((mk) => mk.rule.type === 'box' && mk.rule.boxes.some(([w, s, ea, n]) => lng >= w && lng <= ea && lat >= s && lat <= n));
-      if (inPicked) onChoose({ ...choice({ type: 'box', boxes: [[lng, lat, lng, lat]] }, [], 'Map area', ev), select: true });
+      if ((ev.metaKey || ev.ctrlKey) && inPicked) return onChoose({ ...choice({ type: 'box', boxes: [[lng, lat, lng, lat]] }, [], 'Map area', ev), select: true });
+      const cell = live.current.cells && near(e, 'cells');
+      if (cell) live.current.cells!.onCell(cell.properties.key as string, ev);
     });
 
     // Drawing a box: in select mode, or with ⌘/Ctrl/Shift held. It replaces the drag-to-pan.
@@ -263,6 +284,9 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
     (mapRef.current?.getSource('boxes') as GeoJSONSource | undefined)?.setData(boxes);
   }, [boxes]);
   useEffect(() => {
+    (mapRef.current?.getSource('cells') as GeoJSONSource | undefined)?.setData(cells?.data ?? { type: 'FeatureCollection', features: [] });
+  }, [cells?.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     const map = mapRef.current;
     if (map) map.getCanvas().style.cursor = mode === 'select' ? 'crosshair' : '';
   }, [mode]);
@@ -298,9 +322,10 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
         )}
         <Tip tip={tip} />
       </div>
+      {cells?.legend && <div className="mt-2 text-xs text-muted-foreground">{cells.legend}</div>}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {colorKeys.map((k, i) => (
+          {color && colorKeys.map((k, i) => (
             <span key={k} className="inline-flex items-center gap-1.5">
               <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(color, k, i) }} />
               {labelOf(color, k)}

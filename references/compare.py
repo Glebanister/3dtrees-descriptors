@@ -399,7 +399,8 @@ def main() -> int:
         world_table["codes"][var] = [index.get(b.get(var), -1) if b.get(var) is not None else -1 for b, _ in world]
     if ae:
         # Per world point, in world.csv order: 2D projection and distance to our nearest Dataset.
-        world_table["alphaearth"] = {**ae["meta"], "xy": ae["world_xy"], "coverage": ae["world_coverage"]}
+        world_table["alphaearth"] = {**ae["meta"], "xy": ae["world_xy"], "coverage": ae["world_coverage"],
+                                     "neighbours": ae["neighbours"]["meta"]}
 
     run_sha = hashlib.sha256(b"".join((args.run / f).read_bytes() for f in
                                       ("world.csv", "footprints.csv", "lookups.json", "sources.json"))
@@ -413,6 +414,8 @@ def main() -> int:
     (out / "world.json").write_text(json.dumps(world_table, separators=(",", ":")))
     if ae and ae.get("png"):
         (out / "alphaearth_coverage.png").write_bytes(ae["png"])
+    if ae:
+        (out / "alphaearth_neighbours.bin").write_bytes(ae["neighbours"]["blob"])
     manifest = {
         **{k: v for k, v in base_manifest.items() if k not in ("id", "created_at", "builder")},
         "id": snap_id,
@@ -484,6 +487,54 @@ def png_gray(grid, nodata_mask) -> bytes:
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+# How similar a world point must be to a Dataset to count as covered, by name. "close" is the
+# 95th percentile of our own Datasets' distances to their nearest neighbour (the threshold of the
+# area of applicability); the others are looser, for asking "roughly similar".
+REACH_LOOSE = {"medium": 0.12, "far": 0.15}
+
+
+def neighbours(folder: Path, a, world_raw: list[dict], close: float) -> dict:
+    """Every (world point, Dataset) pair within the loosest reach, so the site can recompute
+    coverage for any selection. Binary, little-endian:
+    float32 lon[N], float32 lat[N], uint32 offsets[N+1], uint16 dataset[P], uint8 distance[P]
+    (dataset indexes `datasets`; distance = byte / 255 x max_distance; pairs sorted by distance).
+    """
+    import numpy as np
+
+    W = np.load(folder / "world_emb.npy")
+    F = np.load(folder / "footprint_emb.npy")
+    ids = a["footprint_ids"]
+    reach = {"close": float(close), **REACH_LOOSE}
+    far = max(reach.values())
+    fok = np.isfinite(F[:, 0])
+    Fu = F[fok] / np.linalg.norm(F[fok], axis=1, keepdims=True)
+    fid = ids[fok]
+    offsets = [0]
+    idx_parts, dist_parts = [], []
+    for s in range(0, len(W), 20000):
+        block = W[s:s + 20000]
+        ok = np.isfinite(block[:, 0])
+        Bu = np.zeros_like(block)
+        Bu[ok] = block[ok] / np.linalg.norm(block[ok], axis=1, keepdims=True)
+        dist = 1 - Bu @ Fu.T
+        dist[~ok] = np.inf
+        for row in dist:
+            j = np.nonzero(row <= far)[0]
+            j = j[np.argsort(row[j])]
+            idx_parts.append(j.astype(np.uint16))
+            dist_parts.append(np.round(row[j] / far * 255).astype(np.uint8))
+            offsets.append(offsets[-1] + len(j))
+    lon = np.array([float(r["lon"]) for r in world_raw], dtype="<f4")
+    lat = np.array([float(r["lat"]) for r in world_raw], dtype="<f4")
+    blob = (lon.tobytes() + lat.tobytes() + np.array(offsets, dtype="<u4").tobytes()
+            + np.concatenate(idx_parts).astype("<u2").tobytes() + np.concatenate(dist_parts).tobytes())
+    return {"blob": blob, "reach": reach,
+            "meta": {"file": "alphaearth_neighbours.bin", "points": len(W), "pairs": int(offsets[-1]),
+                     "max_distance": far, "datasets": [int(i) for i in fid],
+                     "layout": "float32 lon[N], float32 lat[N], uint32 offsets[N+1], uint16 dataset[P], "
+                               "uint8 distance[P] (byte / 255 x max_distance); little-endian"}}
+
+
 def load_alphaearth(folder: Path, world_raw: list[dict], foot_raw: dict) -> dict:
     """Read an alphaearth.py run and put the forest type onto the sampled rows."""
     import numpy as np
@@ -518,6 +569,8 @@ def load_alphaearth(folder: Path, world_raw: list[dict], foot_raw: dict) -> dict
         "sha": hashlib.sha256(b"".join((folder / f).read_bytes() for f in
                                        ("analysis.npz", "analysis.json", "sources.json"))).hexdigest(),
     }
+    out["neighbours"] = neighbours(folder, a, world_raw, meta["coverage_threshold"])
+    out["meta"]["reach"] = {k: round(v, 4) for k, v in out["neighbours"]["reach"].items()}
     if (folder / "coverage_raster.npy").exists():
         g = np.load(folder / "coverage_raster.npy")
         nod = ~np.isfinite(g)

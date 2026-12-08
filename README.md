@@ -51,6 +51,38 @@ Ayushi's packages are read-only: every output goes under `/mnt/data/3dtrees/expl
 python3 snapshots/enrich_catalog.py --snapshots data/snapshots --base current --stac data/stac/items.jsonl
 ```
 
+## Compare with world reference maps (3DT-3421)
+
+Earth Engine reads the maps; only small tables come back, nothing is stored on geos.
+
+```bash
+ssh geos python3 - --values /mnt/data/3dtrees/explore/values \
+    /mnt/gsdata/projects/3dtrees/ayushi_3dtrees /mnt/data/3dtrees/031126_ayushi_copc \
+    < snapshots/footprints.py > data/references/footprints.jsonl
+.venv/bin/python references/footprints.py --inputs data/references/footprints.jsonl \
+    --snapshot data/snapshots/current --out data/references/footprints.geojson
+.venv/bin/python references/sample.py --project <ee-project> --footprints data/references/footprints.geojson \
+    --out data/references/run-2 --batch 1000 --workers 40          # resumable; ~100k world forest points
+.venv/bin/python references/compare.py --run data/references/run-2 \
+    --footprints data/references/footprints.geojson --snapshots data/snapshots --base current
+```
+
+`compare.py` writes a new snapshot with map values per Dataset, `world.json` (the world
+sample as bin codes, which the site's vs world and Gaps Views compare against live) and
+`references.json` (the precomputed comparison, for the record).
+
+AlphaEarth (3DT-3422) adds forest types, coverage and neighbour pairs for the Coverage View:
+
+```bash
+.venv/bin/python references/alphaearth.py sample --project <ee-project> --run data/references/run-2 \
+    --footprints data/references/footprints.geojson --snapshot data/snapshots/current \
+    --out data/references/alphaearth-1
+.venv/bin/python references/alphaearth.py analyse --project <ee-project> --out data/references/alphaearth-1
+.venv/bin/python references/compare.py ... --alphaearth data/references/alphaearth-1
+```
+
+After a new snapshot file type, restart `explore-api`: it serves only the files it knows.
+
 ## Research in marimo with a coding agent
 
 See `research/README.md`. In short: `cd research && uv sync`, `uv run explore-notebook <link>`,

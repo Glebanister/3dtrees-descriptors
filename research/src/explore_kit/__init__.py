@@ -8,13 +8,15 @@ from a View shows the same Datasets the site does.
     df = kit.apply_selections(df, view.selections)   # adds in_A, in_B, ... and `selection`
     kit.chart(df, view.spec)                 # the View, in Altair
     kit.compare(df)                          # every descriptor, per selection
+    kit.world_shares(df, ["ref:biome"])      # world forest vs Catalog (and selections) per bin
+    kit.coverage(df, "close")                # share of world forest with an AlphaEarth analogue
 """
 
-from .data import descriptors, load, snapshots
+from .data import descriptors, load, neighbours, snapshots, sources, world, world_meta, world_points
 from .dims import DIMS, categories, dim_column, in_category
 from .selection import apply_selections, mask, selection_mask
 from .quality import outliers
-from .charts import chart
+from .charts import chart, coverage, world_shares
 from .compare import compare
 from .links import catalog_url, dataset_url, from_link, View
 
@@ -25,6 +27,7 @@ __all__ = [
     "catalog_url",
     "categories",
     "chart",
+    "coverage",
     "compare",
     "dataset_url",
     "descriptors",
@@ -32,8 +35,14 @@ __all__ = [
     "from_link",
     "in_category",
     "load",
+    "neighbours",
     "mask",
     "outliers",
     "selection_mask",
     "snapshots",
+    "sources",
+    "world",
+    "world_meta",
+    "world_points",
+    "world_shares",
 ]

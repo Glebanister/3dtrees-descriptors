@@ -3,6 +3,7 @@ import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { matches } from '@/lib/selection';
 import { fmtCompact, fmtValue, plural } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
+import { cn } from '@/lib/utils';
 import { choice, isSelect, localPoint, MOD, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
@@ -14,6 +15,10 @@ interface Props extends ChartProps {
   /** Draw y = x. */
   diagonal: boolean;
   height: number;
+  /** Point clouds drawn as density behind the Datasets, in the same x/y space (e.g. world forest in AlphaEarth space). */
+  density?: DensityLayer[];
+  /** Under the chart, after the legend; replaces the default line. */
+  footer?: React.ReactNode;
 }
 
 const BASE = 'var(--base-mark)';
@@ -47,7 +52,14 @@ function inside(x: number, y: number, poly: [number, number][]): boolean {
  * One point per Dataset with both values. A click opens the Dataset; ⌘-click picks it;
  * ⌘-drag draws a lasso and picks every point inside it. A legend entry picks its whole group.
  */
-export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, logX, logY, diagonal, height }: Props) {
+export interface DensityLayer {
+  xy: ([number, number] | null)[];
+  label: string;
+  /** CSS colour; the foreground colour when absent. */
+  color?: string;
+}
+
+export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, logX, logY, diagonal, height, density = [], footer }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const [lasso, setLassoState] = useState<[number, number][] | null>(null);
@@ -72,8 +84,10 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
     hi += pad;
     return [lo, hi];
   };
-  let [x0, x1] = ext(pts.map((d) => d.values[x.id]!), logX);
-  let [y0, y1] = ext(pts.map((d) => d.values[y.id]!), logY);
+  // The first layer sets the extent (the others are its subsets, e.g. gaps within all world forest).
+  const dens = useMemo(() => (density[0] ? density[0].xy.filter((p): p is [number, number] => p !== null) : []), [density]);
+  let [x0, x1] = ext([...pts.map((d) => d.values[x.id]!), ...(dens.length ? [Math.min(...dens.map((p) => p[0])), Math.max(...dens.map((p) => p[0]))] : [])], logX);
+  let [y0, y1] = ext([...pts.map((d) => d.values[y.id]!), ...(dens.length ? [Math.min(...dens.map((p) => p[1])), Math.max(...dens.map((p) => p[1]))] : [])], logY);
   if (diagonal) {
     // One shared range, so y = x is the true diagonal.
     x0 = y0 = Math.min(x0, y0);
@@ -83,6 +97,28 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
   const H = height - M.t - M.b;
   const sx = (v: number) => M.l + (logX ? (Math.log10(v) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0)) : (v - x0) / (x1 - x0)) * W;
   const sy = (v: number) => M.t + H - (logY ? (Math.log10(v) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0)) : (v - y0) / (y1 - y0)) * H;
+  // Density layers: counts on a grid of about 6 px cells, shaded by the square root of the count.
+  // Every layer shares the first layer's scale, so a subset looks as dense as it is.
+  const cells = useMemo(() => {
+    if (!density.length || W <= 0 || H <= 0) return [];
+    const nx = Math.max(1, Math.round(W / 6));
+    const ny = Math.max(1, Math.round(H / 6));
+    const grids = density.map((layer) => {
+      const grid = new Map<number, number>();
+      for (const p of layer.xy) {
+        if (!p) continue;
+        const i = Math.min(nx - 1, Math.floor(((p[0] - x0) / (x1 - x0)) * nx));
+        const j = Math.min(ny - 1, Math.floor(((y1 - p[1]) / (y1 - y0)) * ny));
+        if (i < 0 || j < 0) continue;
+        grid.set(j * nx + i, (grid.get(j * nx + i) ?? 0) + 1);
+      }
+      return grid;
+    });
+    const max = Math.max(1, ...(grids[0]?.values() ?? []));
+    return grids.flatMap((grid, li) =>
+      [...grid].map(([k, n]) => ({ layer: li, x: M.l + ((k % nx) * W) / nx, y: M.t + (Math.floor(k / nx) * H) / ny, w: W / nx, h: H / ny, o: Math.sqrt(n / max) })),
+    );
+  }, [density, W, H, x0, x1, y0, y1]);
   const colorKeys = color ? categories(color, pts) : [];
   const fill = (d: Dataset) => {
     if (!color) return BASE;
@@ -189,6 +225,19 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
             {y.label}
             {y.unit ? ` (${y.unit})` : ''}
           </text>
+          {cells.map((c, i) => (
+            <rect
+              key={`d${i}`}
+              x={c.x}
+              y={c.y}
+              width={c.w + 0.5}
+              height={c.h + 0.5}
+              className={density[c.layer].color ? undefined : 'fill-foreground'}
+              fill={density[c.layer].color}
+              fillOpacity={density[c.layer].color ? 0.15 + 0.7 * c.o : 0.04 + 0.32 * c.o}
+              pointerEvents="none"
+            />
+          ))}
           {diagonal && <line x1={sx(Math.max(x0, y0))} y1={sy(Math.max(x0, y0))} x2={sx(Math.min(x1, y1))} y2={sy(Math.min(x1, y1))} stroke="currentColor" strokeDasharray="4 3" className="text-muted-foreground" />}
           {pts.map((d) => {
             const own = inSet(d);
@@ -241,7 +290,13 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
         </svg>
       )}
       <div className="mt-1 text-xs text-muted-foreground">
-        {MOD}-drag to lasso Datasets{color ? `, or ${MOD}-click a legend entry to pick its whole group` : ''}; picks show on every other chart.
+        {density.map((l) => (
+          <span key={l.label} className="mr-3 inline-flex items-center gap-1.5">
+            <span className={cn('inline-block size-2.5 rounded-sm', !l.color && 'bg-foreground/30')} style={l.color ? { background: l.color } : undefined} /> {l.label}
+          </span>
+        ))}
+        {footer ?? null}
+        {footer ? null : <>{MOD}-drag to lasso Datasets{color ? `, or ${MOD}-click a legend entry to pick its whole group` : ''}; picks show on every other chart.</>}
       </div>
       <Tip tip={tip} />
     </div>

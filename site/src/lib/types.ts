@@ -98,6 +98,36 @@ export interface WorldTable {
   sources?: Record<string, SourceRecord>;
   variables: WorldVariable[];
   codes: Record<string, number[]>;
+  /** AlphaEarth, per world point in the same order; absent in snapshots built without it. */
+  alphaearth?: AlphaEarthWorld;
+}
+
+/** The coverage raster: 8-bit grey + alpha PNG in plate carrée, grey / 255 × max_distance = distance. */
+export interface CoverageRaster {
+  file: string;
+  year: number;
+  deg: number;
+  west: number;
+  north: number;
+  width: number;
+  height: number;
+  max_distance: number;
+}
+
+export interface AlphaEarthWorld {
+  k: number;
+  /** UMAP position per world point (null when it had no embedding). */
+  xy: ([number, number] | null)[];
+  /** Cosine distance from each world point to our nearest Dataset. */
+  coverage: (number | null)[];
+  /** Closer than this counts as covered (95th percentile of our own nearest-neighbour distances). */
+  coverage_threshold: number;
+  world_covered_share: number;
+  raster?: CoverageRaster;
+  /** Reach thresholds (cosine distance) by name. */
+  reach?: Record<'close' | 'medium' | 'far', number>;
+  /** The neighbour pairs file; see lib/coverage.ts. */
+  neighbours?: { file: string; points: number; pairs: number; max_distance: number; datasets: number[] };
 }
 
 export interface SnapshotData {

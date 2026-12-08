@@ -34,7 +34,11 @@ DIMS: dict[str, tuple[str, str, bool]] = {
     "methods": ("method_combo", "Method outputs", False),
     "audit_grade": ("audit", "Audit grade", False),
     "tag": ("tags", "Audit tag", True),
+    "location_check": ("location_check", "Location check (LiDAR vs map height)", False),
 }
+
+# World reference maps: `ref:<variable>` reads column `ref_<variable>` (see data.load).
+REF = "ref:"
 
 BIN_COUNT = 5
 
@@ -82,6 +86,9 @@ def dim_column(df: pd.DataFrame, key: str) -> pd.Series:
             return None
 
         return df[desc].apply(lambda v: one(v) if pd.notna(v) else None)
+    if key.startswith(REF):
+        col = f"ref_{key[len(REF):]}"
+        return df[col] if col in df else pd.Series([None] * len(df), index=df.index)
     col, _, _ = DIMS[key]
     return df[col]
 
@@ -100,6 +107,8 @@ def in_category(df: pd.DataFrame, key: str, value: str) -> pd.Series:
         v = df[key[4:]]
         vmax = v.max()
         return (v >= lo) & ((v < hi) | ((hi >= vmax) & (v <= hi)))
+    if key.startswith(REF):
+        return dim_column(df, key) == value
     col, _, is_list = DIMS[key]
     if is_list:
         return df[col].apply(lambda xs: value in xs)
@@ -109,4 +118,6 @@ def in_category(df: pd.DataFrame, key: str, value: str) -> pd.Series:
 def label(key: str) -> str:
     if key.startswith("bin:"):
         return f"{key[4:]} (bins)"
+    if key.startswith(REF):
+        return f"{key[len(REF):].replace('_', ' ')} (map)"
     return DIMS[key][1]

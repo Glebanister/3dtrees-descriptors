@@ -73,8 +73,22 @@ export function HomePage() {
     .filter((v): v is number => v != null)
     .sort((x, y) => x - y);
 
+  /** AlphaEarth forest types with world forest but no Dataset of ours. */
+  const missingTypes = (() => {
+    if (!world?.codes.alphaearth_type) return null;
+    const w = worldShares(world, ['alphaearth_type']);
+    const { shares } = ourShares(all, ['alphaearth_type'], () => 1);
+    const none = [...w].filter(([k]) => !shares.get(k));
+    return { n: none.length, of: w.size, world: none.reduce((a, [, x]) => a + x, 0) };
+  })();
+  const covered = world?.alphaearth?.world_covered_share;
+
   /** A headline per featured example: what you would learn first. Computed from the data, so it follows the snapshot. */
   const HEADLINE: Record<string, string> = {
+    'coverage-map': covered != null ? `Only ${share(covered)} of the world’s forest looks like any Dataset of ours from space` : 'Coverage from space',
+    'world-alphaearth-type': missingTypes
+      ? `${missingTypes.n} of ${missingTypes.of} forest types, ${share(missingTypes.world)} of the world’s forest, have no Dataset`
+      : 'Forest types from space',
     'world-region': gapLine(['region'], 'Regions vs world forest'),
     'world-biome': gapLine(['biome'], 'Biomes vs world forest'),
     'world-climate': gapLine(['temp_mean_c'], 'Climate vs world forest').replace(/^([^:]+):/, '$1 °C:'),
@@ -89,7 +103,6 @@ export function HomePage() {
   const hot = PRESETS.filter((p) => p.hot).sort((a, b) => a.hot! - b.hot!);
   const coming = [
     ['Clusters', 'Kinds of Datasets from clustering runs.'],
-    ['AlphaEarth', 'World forests in embedding space, with our Datasets on top.'],
     ['Descriptors', 'Coverage, spread and redundancy per descriptor; the MVP shortlist.'],
   ];
 
@@ -192,8 +205,9 @@ export function HomePage() {
           </p>
           <p className="text-muted-foreground">
             Metadata and the COPC header (platform, location, year, Methods), descriptors computed on geos (footprint, density,
-            canopy, terrain, data holes, trees and Method agreement) and world reference maps at each location (biome,
-            climate, canopy height, elevation), compared with a sample of the world’s forest.
+            canopy, terrain, data holes, trees and Method agreement), world reference maps at each location (biome,
+            climate, canopy height, elevation) and AlphaEarth satellite embeddings (how the forest looks from space),
+            compared with a sample of 100,000 points of the world’s forest.
           </p>
           <h3 className="pt-1 font-medium">Coming</h3>
           <ul className="space-y-1 text-muted-foreground">

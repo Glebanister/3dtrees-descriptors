@@ -26,7 +26,7 @@ from pathlib import Path
 
 SNAPSHOT_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-[0-9a-f]{4}$")
 VIEW_ID = re.compile(r"^[0-9a-z]{8}$")
-SNAPSHOT_FILES = {"datasets.json", "manifest.json", "references.json", "world.json", "alphaearth_coverage.png"}
+SNAPSHOT_FILES = {"datasets.json", "manifest.json", "references.json", "world.json", "alphaearth_coverage.png", "alphaearth_neighbours.bin"}
 MAX_VIEW_BYTES = 256 * 1024
 
 

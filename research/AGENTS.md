@@ -73,9 +73,32 @@ Descriptors so far and their caveats:
   p95, canopy cover, vertical complexity, slope, data holes, footprint area, Method
   agreement. Not in the snapshot yet: do not invent them.
 
+**World references** (snapshots built with `references/compare.py`): global maps read
+through Earth Engine at each located Dataset's footprint, and at a world forest sample
+(Hansen tree cover 2000 ≥ 30%, uniform by area). Columns `map_*` (ETH canopy height p95,
+Hansen tree cover, WorldClim temperature and precipitation, Copernicus DEM elevation and
+slope), `lidar_canopy_height_p95`, `canopy_height_gap_m` (LiDAR minus map), and one bin
+column per reference variable, `ref_<variable>` (biome, ecoregion, region, country, and the
+binned maps). `location_check` is `ok`/`suspect` when LiDAR and map canopy height p95 differ
+by over 10 m and a factor 2: a wrong location *or* a noisy scan, so look before blaming the
+CRS. Approximate locations are 1 km squares: their map values are coarse. `kit.world()` is
+the world sample, one bin label per variable; `kit.world_shares(df, ["ref:biome"])` gives
+world vs Catalog (and selection) shares per bin, as the site's vs world and Gaps Views do.
+Map values describe the place, not the scan: a plot in a clearing reads the forest around it.
+`kit.sources()` lists each map's citation, DOI, licence and Earth Engine asset: cite them
+whenever a result uses reference values (GAUL forbids redistributing its data: share
+results, not the map).
+
+AlphaEarth (Google/DeepMind satellite embeddings, CC BY 4.0) compares forests as seen from
+space. `ref_alphaearth_type` is one of 40 forest types (k-means); `alphaearth_x/_y` place each
+Dataset in a 2D map of that space. `kit.coverage(df, "close")` is the share of world forest
+with a Dataset this alike (reaches close/medium/far; close = as alike as our Datasets are to
+their nearest neighbour); `kit.coverage_points` gives it per world point, `kit.neighbours()`
+the raw (point, Dataset, distance) pairs. Cite it as "produced by Google and Google DeepMind".
+
 `basis` says what a descriptor rests on: `acquisition` (recorded or read from the files),
 `geometric` (fixed algorithm), `method` (depends on a learned Method: compare Methods
-before trusting it).
+before trusting it), `reference` (read from a world map at the location, not from the scan).
 
 ## The kit
 
@@ -101,7 +124,8 @@ a new category or rule, add it to the kit **and** to `site/src/lib/dims.ts` or
 A **selection** is a list of steps ANDed together; each step is a rule:
 `filter` (platforms, location, methods), `cats` (dim, values), `cells` (two dims),
 `range` (descriptor, ranges), `box` (lon/lat), `ids`. Bins of a descriptor are written
-`bin:<descriptor>` with values `"lo|hi"`.
+`bin:<descriptor>` with values `"lo|hi"`; reference bins are `ref:<variable>` with the
+map's own bin labels (e.g. `ref:canopy_height`, `"20–25"`).
 
 The data comes from `../data/snapshots/` when present, else from the explore server
 (`$EXPLORE_SERVER`, default http://localhost:23310). Never write into `data/`.

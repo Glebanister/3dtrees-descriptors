@@ -66,14 +66,18 @@ export function useViewInfo(viewKey: string) {
 
 /** One View: a chart spec drawn over the whole Catalog with the selections on top. */
 export function View({ viewKey, full, startOpen }: ViewProps) {
-  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick } = useExplore();
+  const { all, descriptors, shown, setSpec, resetSpec, pin, unpin, pick, setInspect } = useExplore();
   const info = useViewInfo(viewKey);
   const { spec, title, mine, example } = info;
   const [open, setOpen] = useState(!!full || !!startOpen);
   const [pinned, setPinned] = useState(false);
   const [marimo, setMarimo] = useState(false);
 
-  const onChoose = (c: Choice) => pick(viewKey, title, c.rule, c.widen);
+  // ⌘-click picks (or unpicks); a plain click opens the Datasets behind it.
+  const onChoose = (c: Choice) =>
+    c.select
+      ? pick(viewKey, title, c.rule, true)
+      : setInspect({ x: c.x + 8, y: c.y + 8, title: c.label, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
   // Where this chart's picks are: each shown selection's step made here.
   const marks: Mark[] = shown.flatMap((e) =>
     e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color })),

@@ -149,7 +149,7 @@ export const PRESETS: Preset[] = [
     title: 'Where are the Datasets?',
     howToRead: 'One point per located Dataset, coloured by platform. Hollow points have approximate locations.',
     example:
-      'A dense cluster in Central Europe with few points in the tropics says the Catalog mostly describes temperate forest. Pick a region with shift-drag, then see its platforms and years in other Views.',
+      'A dense cluster in Central Europe with few points in the tropics says the Catalog mostly describes temperate forest. Pick a region with ⌘-drag, then see its platforms and years in other Views.',
     try: ['Select ULS: where in the world are they?', 'Which continents have no TLS at all?'],
     hot: true,
     spec: { kind: 'map', color: 'platform' },
@@ -174,7 +174,7 @@ export const PRESETS: Preset[] = [
     id: 'outliers',
     short: 'All outlier values',
     title: 'Which Datasets have outlier values?',
-    howToRead: 'Values far from the typical range of the same platform. Click a row to pick its Dataset, its name for the card.',
+    howToRead: "Values far from the typical range of the same platform. Click a row for the Dataset's card.",
     example:
       'A Dataset with a height range of thousands of metres is not a giant forest: it has points far from the rest, often a wrong height datum or a stray echo. “Typical” is the middle range of the baseline group.',
     try: ['Pick one descriptor and look at its outliers alone.'],

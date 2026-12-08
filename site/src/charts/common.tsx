@@ -18,33 +18,40 @@ export function useWidth<T extends HTMLElement>(): [RefObject<T>, number] {
 export interface TipState {
   x: number;
   y: number;
+  /** Width of the chart container, to keep the tip inside it. */
+  w?: number;
   content: ReactNode;
 }
 
-/** A tooltip positioned inside a relatively positioned chart container. */
+/** A tooltip positioned inside a relatively positioned chart container; it opens leftwards near the right edge. */
 export function Tip({ tip }: { tip: TipState | null }) {
   if (!tip) return null;
+  const box = tip.w ?? Infinity;
+  const left = tip.x + 12 + 288 > box;
   return (
     <div
-      className="pointer-events-none absolute z-20 max-w-72 rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
-      style={{ left: tip.x + 12, top: tip.y + 12 }}
+      className="pointer-events-none absolute z-20 w-max max-w-72 rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
+      style={left ? { right: Math.max(0, box - tip.x + 12), top: tip.y + 12 } : { left: tip.x + 12, top: tip.y + 12 }}
     >
       {tip.content}
     </div>
   );
 }
 
-export function localPoint(e: { clientX: number; clientY: number }, el: Element | null): { x: number; y: number } {
+export function localPoint(e: { clientX: number; clientY: number }, el: Element | null): { x: number; y: number; w?: number } {
   const r = el?.getBoundingClientRect();
-  return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+  return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0), w: r?.width };
 }
 
-/** Shift (or cmd) adds to the pick made in this View instead of replacing it. */
-export function isWiden(e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
-  return e.shiftKey || e.metaKey || e.ctrlKey;
+/** ⌘ on a Mac, Ctrl elsewhere: the key that turns a click from looking into picking. */
+export const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+
+/** A click with ⌘ (or Ctrl) picks; a plain click only looks. */
+export function isSelect(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
+  return e.metaKey || e.ctrlKey;
 }
 
-export const PICK_HINT = 'Click to pick for the active selection, click again to take it out; shift-click adds to the pick.';
+export const PICK_HINT = `Click to see these Datasets; ${MOD}-click to pick them for the selection, ${MOD}-click again to take them out.`;
 
 /** Something clicked in a chart: what it means as a rule, and which Datasets it holds now. */
 export interface Choice {
@@ -53,11 +60,12 @@ export interface Choice {
   label: string;
   x: number;
   y: number;
-  widen: boolean;
+  /** ⌘-click: pick (or unpick) rather than look. */
+  select: boolean;
 }
 
-export function choice(rule: Rule, ids: number[], label: string, e: { clientX: number; clientY: number; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): Choice {
-  return { rule, ids, label, x: e.clientX, y: e.clientY, widen: isWiden(e) };
+export function choice(rule: Rule, ids: number[], label: string, e: { clientX: number; clientY: number; metaKey: boolean; ctrlKey: boolean }): Choice {
+  return { rule, ids, label, x: e.clientX, y: e.clientY, select: isSelect(e) };
 }
 
 /** A pick drawn on its chart, as a ring in its selection's colour. */

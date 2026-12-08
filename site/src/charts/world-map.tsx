@@ -10,7 +10,7 @@ import { fmtCount } from '@/lib/format';
 import { LOCATION_LABEL, PLATFORM_LABEL } from '@/lib/meaning';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { choice, localPoint, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, localPoint, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
 
 const topo = land110 as unknown as Topology<{ land: GeometryCollection }>;
 const land = feature(topo, topo.objects.land);
@@ -30,7 +30,7 @@ const GREY = '#9ca3af';
 /**
  * Located Datasets on a world map, coloured by `color`; selected Datasets get a ring in
  * their selection's colour, the rest fade. Approximate locations are hollow. Scroll or use the buttons to
- * zoom, drag to pan; in select mode (or with shift) drag a box to pick an area.
+ * zoom, drag to pan; a click opens a Dataset's card. ⌘-drag (or select mode) picks an area, ⌘-click a Dataset.
  */
 export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartProps & { color: Dim }) {
   const { openCard } = useExplore();
@@ -119,8 +119,8 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
     const r1 = (v: number) => Math.round(v * 100) / 100;
     const b: [number, number, number, number] = [r1(Math.min(...lons)), r1(Math.min(...lats)), r1(Math.max(...lons)), r1(Math.max(...lats))];
     const ids = datasets.filter((d) => d.lon != null && d.lat != null && d.lon >= b[0] && d.lon <= b[2] && d.lat >= b[1] && d.lat <= b[3]).map((d) => d.id);
-    // Shift starts the box, so only cmd adds straight to the pick here.
-    onChoose({ ...choice({ type: 'box', boxes: [b] }, ids, 'Map area', e), widen: e.metaKey || e.ctrlKey });
+    // Drawing a box is itself a pick.
+    onChoose({ ...choice({ type: 'box', boxes: [b] }, ids, 'Map area', e), select: true });
   };
 
   const r = (base: number) => base / Math.sqrt(view.k);
@@ -149,7 +149,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
         <MapButton label="Drag to move the map" active={mode === 'pan'} onClick={() => setMode('pan')}>
           <Hand className="size-4" />
         </MapButton>
-        <MapButton label="Drag to select an area (or hold shift)" active={mode === 'select'} onClick={() => setMode('select')}>
+        <MapButton label={`Drag to pick an area (or hold ${MOD})`} active={mode === 'select'} onClick={() => setMode('select')}>
           <SquareDashedMousePointer className="size-4" />
         </MapButton>
       </div>
@@ -163,7 +163,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
           ref={svgRef}
           onMouseDown={(e) => {
             const { x, y } = localPoint(e, ref.current);
-            if (mode === 'select' || e.shiftKey) setBox({ x0: x, y0: y, x1: x, y1: y });
+            if (mode === 'select' || e.shiftKey || e.metaKey || e.ctrlKey) setBox({ x0: x, y0: y, x1: x, y1: y });
             else pan.current = { x, y, vx: view.x, vy: view.y };
           }}
           onMouseMove={(e) => {
@@ -201,9 +201,9 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
                   strokeOpacity={dim ? 0.35 : 1}
                   vectorEffect="non-scaling-stroke"
                   className="cursor-pointer"
-                  onMouseDown={(e) => mode === 'pan' && !e.shiftKey && e.stopPropagation()}
+                  onMouseDown={(e) => mode === 'pan' && !e.shiftKey && !e.metaKey && !e.ctrlKey && e.stopPropagation()}
                   onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey) onChoose({ ...choice({ type: 'ids', ids: [d.id] }, [d.id], `#${d.id}`, e), widen: true });
+                    if (e.metaKey || e.ctrlKey) onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], `#${d.id}`, e));
                     else openCard(d.id, { x: e.clientX + 8, y: e.clientY + 8 });
                   }}
                   onMouseMove={(e) =>
@@ -226,7 +226,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
                                 In selection {x.selection.id}
                               </div>
                             ))}
-                          <div className="text-muted-foreground">Click for the card; cmd-click picks it, or takes it out.</div>
+                          <div className="text-muted-foreground">{`Click for the card; ${MOD}-click picks it, or takes it out.`}</div>
                         </>
                       ),
                     })
@@ -265,9 +265,9 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
                           pointerEvents="stroke"
                           className="cursor-pointer"
                           onMouseDown={(ev) => ev.stopPropagation()}
-                          onClick={(ev) => onChoose({ ...choice({ type: 'box', boxes: [[w, so, e, n]] }, [], 'Map area', ev), widen: false })}
+                          onClick={(ev) => onChoose(choice({ type: 'box', boxes: [[w, so, e, n]] }, datasets.filter((d) => d.lon != null && d.lat != null && d.lon >= w && d.lon <= e && d.lat >= so && d.lat <= n).map((d) => d.id), 'Map area', ev))}
                         >
-                          <title>Click the edge to take this area out</title>
+                          <title>{`Click the edge to see this area's Datasets; ${MOD}-click to take it out`}</title>
                         </polygon>
                       </g>
                     );
@@ -310,7 +310,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color }: ChartP
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          {fmtCount(points.length)} located. Scroll to zoom, drag to move, shift-drag to pick an area. Zoom {view.k.toFixed(1)}×.
+          {fmtCount(points.length)} located. Scroll to zoom, drag to move, {MOD}-drag to pick an area. Zoom {view.k.toFixed(1)}×.
         </p>
       </div>
     </div>

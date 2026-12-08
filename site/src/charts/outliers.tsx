@@ -3,7 +3,7 @@ import { fmtValue, plural } from '@/lib/format';
 import type { Outlier } from '@/lib/quality';
 import type { DescriptorDef } from '@/lib/types';
 import { useExplore } from '@/state/explore';
-import { choice, PICK_HINT, type ChartProps } from './common';
+import { choice, isSelect, MOD, type ChartProps } from './common';
 
 interface Props extends Omit<ChartProps, 'datasets'> {
   /** The rows to list: already narrowed to the selections when there are any. */
@@ -16,8 +16,8 @@ interface Props extends Omit<ChartProps, 'datasets'> {
 }
 
 /**
- * Outlier values as a table. A row works like a bar: a click picks its Dataset for the
- * active selection (a ring shows it), a second click takes it out; the name opens the card.
+ * Outlier values as a table. A row works like a bar: a click opens its Dataset's card,
+ * ⌘-click picks it for the active selection (a ring shows it) or takes it out.
  */
 export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onChoose, marks = [], header }: Props) {
   const { openCard } = useExplore();
@@ -30,7 +30,7 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
         {header}
         {ids.length > 0 && (
           <button
-            onClick={(e) => onChoose({ ...choice({ type: 'ids', ids }, ids, `${plural(ids.length, 'Dataset')} with outliers`, e), widen: true })}
+            onClick={(e) => onChoose({ ...choice({ type: 'ids', ids }, ids, `${plural(ids.length, 'Dataset')} with outliers`, e), select: true })}
             className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
           >
             {allPicked ? `Unpick all ${plural(ids.length, 'Dataset')}` : `Pick all ${plural(ids.length, 'Dataset')}`}
@@ -59,9 +59,10 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
               return (
                 <tr
                   key={`${o.dataset.id}-${o.descriptor}`}
-                  // A row adds to the hand-pick rather than replacing it: a table is picked row by row.
-                  onClick={(e) => onChoose({ ...choice({ type: 'ids', ids: [o.dataset.id] }, [o.dataset.id], `#${o.dataset.id}`, e), widen: true })}
-                  title={PICK_HINT.replace('; shift-click adds to the pick', '')}
+                  onClick={(e) =>
+                    isSelect(e) ? onChoose(choice({ type: 'ids', ids: [o.dataset.id] }, [o.dataset.id], `#${o.dataset.id}`, e)) : openCard(o.dataset.id, { x: e.clientX, y: e.clientY })
+                  }
+                  title={`Click for the card; ${MOD}-click picks this Dataset, ${MOD}-click again takes it out`}
                   className="cursor-pointer border-t hover:bg-muted/50"
                   style={ring ? { outline: `2px solid ${ring}`, outlineOffset: -2, background: `color-mix(in oklab, ${ring} 6%, transparent)` } : undefined}
                 >
@@ -75,16 +76,9 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
                     </span>
                   </td>
                   <td className="max-w-0 py-1.5 pr-2">
-                    <button
-                      className="block w-full truncate text-left hover:underline"
-                      title="Open the card"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openCard(o.dataset.id, { x: e.clientX, y: e.clientY });
-                      }}
-                    >
+                    <div className="truncate">
                       <span className="text-muted-foreground">#{o.dataset.id}</span> {o.dataset.collection ?? o.dataset.title}
-                    </button>
+                    </div>
                   </td>
                   <td className="truncate pr-2">{group}</td>
                   <td>{desc?.label ?? o.descriptor}</td>

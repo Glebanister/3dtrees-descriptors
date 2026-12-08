@@ -46,6 +46,8 @@ export interface Inspect {
   y: number;
   title: string;
   ids: number[];
+  /** A chart's Datasets: the dropdown can pick them, as ⌘-click does. */
+  pick?: { rule: Rule; view: string; viewTitle: string };
   /** The Dataset whose card is showing. */
   card?: number | null;
   /** The selection being listed. */

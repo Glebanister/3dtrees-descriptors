@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Minus, Plus, X } from 'lucide-react';
+import { MOD } from '@/charts/common';
+import { holds, SELECTION_COLOR, SELECTION_IDS } from '@/lib/selection';
 import { fmtCount, plural } from '@/lib/format';
 import { catalogUrl, datasetUrl } from '@/lib/links';
 import { PLATFORM_COLOR } from '@/lib/meaning';
@@ -13,7 +15,7 @@ const PAGE = 60;
  * single Dataset's card.
  */
 export function Inspector() {
-  const { inspect, setInspect, evaluated, byId } = useExplore();
+  const { inspect, setInspect, evaluated, byId, state, pick } = useExplore();
   const [shown, setShown] = useState(PAGE);
   const [filter, setFilter] = useState('');
   useEffect(() => {
@@ -86,6 +88,28 @@ export function Inspector() {
             </div>
           ) : (
             <>
+              {inspect.pick && (() => {
+                const p = inspect.pick;
+                const act = evaluated.find((e) => e.selection.id === state?.active) ?? null;
+                const id = act?.selection.id ?? SELECTION_IDS.find((x) => !evaluated.some((e) => e.selection.id === x));
+                if (!id) return null;
+                const taken = holds(act?.selection.steps.find((st) => st.view === p.view)?.rule, p.rule);
+                return (
+                  <button
+                    onClick={() => {
+                      pick(p.view, p.viewTitle, p.rule, true);
+                      setInspect(null);
+                    }}
+                    className="flex w-full items-center gap-2 border-b px-3 py-2 text-left text-sm hover:bg-muted"
+                  >
+                    <span className="flex size-5 items-center justify-center rounded text-xs font-semibold text-white" style={{ background: SELECTION_COLOR[id] }}>
+                      {taken ? <Minus className="size-3" /> : <Plus className="size-3" />}
+                    </span>
+                    {taken ? `Take out of selection ${id}` : `Pick for selection ${id}`}
+                    <span className="ml-auto text-[11px] text-muted-foreground">{MOD}-click</span>
+                  </button>
+                );
+              })()}
               <div className="space-y-2 border-b px-3 py-2">
                 {catalog && (
                   <a

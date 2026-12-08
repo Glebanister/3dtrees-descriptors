@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { scaleLinear, scaleLog } from 'd3-scale';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
-import { choice, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
 
 type Value = (d: Dataset) => number | null | undefined;
 
@@ -131,7 +131,7 @@ export function Histogram({
             })}
           <SetCounts sets={sets} items={items} fmt={fmtCount} />
           <div className="text-muted-foreground">
-            {dragging ? 'Release to pick this range.' : 'Click or drag across bars to pick a range, click a picked one to take it out; shift adds.'}
+            {dragging ? `Release to see this range; hold ${MOD} to pick it.` : `Click or drag across bars to see their Datasets; ${MOD}-click or ${MOD}-drag picks, ${MOD}-click a picked range takes it out.`}
           </div>
         </>
       ),

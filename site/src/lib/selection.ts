@@ -216,6 +216,11 @@ export function toggle(old: Rule | undefined, pick: Rule, widenIt: boolean): Rul
   return widenIt ? widen(old, pick) : pick;
 }
 
+/** Does a View's step already hold all of this pick, so a ⌘-click would take it out? */
+export function holds(old: Rule | undefined, pick: Rule): boolean {
+  return !!old && without(old, pick) !== undefined;
+}
+
 /** `old` minus `pick` when `old` already holds all of `pick`; undefined when it does not. */
 function without(old: Rule, pick: Rule): Rule | null | undefined {
   const rest = <T,>(items: T[], gone: T[], key: (t: T) => string) => {

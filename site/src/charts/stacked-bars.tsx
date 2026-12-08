@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
+import { SELECTION_IDS } from '@/lib/selection';
 import type { Dataset } from '@/lib/types';
 import { choice, localPoint, PICK_HINT, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
@@ -30,8 +31,9 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
   const max = Math.max(1, ...totals);
   const labelWidth = Math.min(340, Math.max(120, ...rowKeys.map((r) => labelOf(rows, r).length * 6.2)));
   const barArea = Math.max(0, width - labelWidth - 70);
-  const setH = 5;
-  const rowH = 24 + sets.length * (setH + 1);
+  const setH = 4;
+  // Room for every possible selection, so rows do not move when one appears.
+  const rowH = 24 + SELECTION_IDS.length * (setH + 1);
   const fmt = unit === 'Datasets' ? fmtCount : fmtCompact;
 
   return (
@@ -118,13 +120,13 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], rows, color,
                 {rings.map((g, gi) => (
                   <rect key={`ring${gi}`} x={g.x - 2 - gi * 3} y={1 - gi * 3} width={Math.max(4, g.w + 3 + gi * 6)} height={22 + gi * 6} rx={3} fill="none" stroke={g.color} strokeWidth={2} pointerEvents="none" />
                 ))}
-                {sets.map((s, si) => {
+                {sets.map((s) => {
                   const n = sum(items.filter((d) => s.members.has(d.id)));
                   return n ? (
                     <rect
                       key={s.selection.id}
                       x={labelWidth}
-                      y={23 + si * (setH + 1)}
+                      y={23 + SELECTION_IDS.indexOf(s.selection.id) * (setH + 1)}
                       width={Math.max(1, n * scale)}
                       height={setH}
                       fill={s.color}

@@ -20,6 +20,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
 import { Inspector } from './inspector';
+import { MOD } from '@/charts/common';
 
 export function Shell() {
   const { loading, error } = useExplore();
@@ -136,9 +137,9 @@ function SelectionsRail() {
       </div>
       {!evaluated.length && (
         <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-          Click a bar, cell, row or range on any chart to pick it for selection A; click it again to take it out. A pick in
-          another chart narrows the selection (AND); shift-click adds to the pick in the same chart (OR). Picks get a ring in
-          the selection's colour.
+          Click anything on a chart to see its Datasets. {MOD}-click picks it for selection A, {MOD}-click again takes it out.
+          Picks in one chart add up (OR); picks in different charts narrow the selection (AND). Picks get a ring in the
+          selection's colour.
         </p>
       )}
       {evaluated.map((e) => (
@@ -178,7 +179,7 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
           <div className="text-sm font-medium tabular-nums">
             {fmtCount(ev.members.size)} <span className="font-normal text-muted-foreground">Datasets</span>
           </div>
-          <div className="text-[11px] text-muted-foreground">{active ? 'Active: chart clicks pick for it' : 'Click to make active'}</div>
+          <div className="text-[11px] text-muted-foreground">{active ? `Active: ${MOD}-clicks pick for it` : 'Click to make active'}</div>
         </div>
         <RailIcon
           label="List its Datasets"

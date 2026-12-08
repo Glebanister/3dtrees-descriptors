@@ -64,7 +64,9 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
             t = t[t[d] > 0]
             col = f"log10({d})"
             t[col] = np.log10(t[d])
-        title = f"{'log10 ' if spec.get('log') else ''}{meta['label'] if meta is not None else d}{f' ({meta['unit']})' if meta is not None and meta['unit'] else ''}"
+        label = meta["label"] if meta is not None else d
+        unit = f" ({meta['unit']})" if meta is not None and meta["unit"] else ""
+        title = f"{'log10 ' if spec.get('log') else ''}{label}{unit}"
         if spec.get("color") and sel is None:
             t = t.merge(categories(df, spec["color"]), on="id")
         bars = alt.Chart(t).mark_bar(opacity=0.85).encode(

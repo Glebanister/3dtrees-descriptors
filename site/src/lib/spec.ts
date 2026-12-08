@@ -2,6 +2,7 @@
 // presets; "Dig deeper" opens the same spec with its controls, and marimo
 // notebooks are generated from it.
 
+import { lowerFirst } from './format';
 import type { DimKey } from './dims';
 
 export type Measure = 'count' | 'area';
@@ -412,8 +413,7 @@ interface Named {
   id: string;
   label: string;
 }
-// Method names are proper nouns in our vocabulary: keep them capitalised.
-const lower = (s: string) => (s.startsWith('Method') ? s : s.charAt(0).toLowerCase() + s.slice(1));
+const lower = lowerFirst;
 
 /** A title that says what the chart shows, from its settings. */
 export function autoTitle(spec: ChartSpec, descriptors: Named[], dimLabel: (k: DimKey) => string): string {

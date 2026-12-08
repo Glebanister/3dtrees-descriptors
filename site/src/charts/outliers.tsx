@@ -1,5 +1,5 @@
 import { getDim, type DimKey } from '@/lib/dims';
-import { fmtValue, plural } from '@/lib/format';
+import { fmtValue, lowerFirst, plural } from '@/lib/format';
 import type { Outlier } from '@/lib/quality';
 import type { DescriptorDef } from '@/lib/types';
 import { useExplore } from '@/state/explore';
@@ -49,7 +49,7 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
               <th className="w-28 font-medium">{baseline ? getDim(baseline).label : 'Platform'}</th>
               <th className="w-32 font-medium">Descriptor</th>
               <th className="w-32 text-right font-medium">Value</th>
-              <th className="w-52 pl-2 text-right font-medium">Typical {baseline ? `for the ${getDim(baseline).label.toLowerCase()}` : 'overall'}</th>
+              <th className="w-52 pl-2 text-right font-medium">Typical {baseline ? `for the ${lowerFirst(getDim(baseline).label)}` : 'overall'}</th>
             </tr>
           </thead>
           <tbody>

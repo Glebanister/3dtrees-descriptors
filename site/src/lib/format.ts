@@ -32,3 +32,8 @@ export function pct(part: number, whole: number): string {
 export function plural(n: number, noun: string, nouns = `${noun}s`): string {
   return `${fmtCount(n)} ${n === 1 ? noun : nouns}`;
 }
+
+/** A label inside a sentence: first letter lowercased, except Method names (proper nouns here) and words like AlphaEarth or UMAP. */
+export function lowerFirst(s: string): string {
+  return s.startsWith('Method') || /^\S+[A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
+}

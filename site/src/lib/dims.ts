@@ -34,6 +34,8 @@ export interface Dim {
   many?: boolean;
   /** One line on what it is. */
   help?: string;
+  /** Other words the pickers' search should match, e.g. "cluster" for k-means types. */
+  keywords?: string;
 }
 
 const AUDIT_COLOR: Record<string, string> = { A: '#009E73', C: '#E69F00', none: '#cbd5e1' };
@@ -240,6 +242,8 @@ function makeRefDims(world: WorldTable | null | undefined) {
       colors: v.numeric ? Object.fromEntries(v.order.map((k, i) => [k, SEQUENTIAL[Math.round((i * (SEQUENTIAL.length - 1)) / Math.max(1, n - 1))]])) : undefined,
       sequential: v.numeric,
       many: !v.numeric && n > 12,
+      // AlphaEarth forest types are k-means clusters, and people look for them by that name.
+      keywords: v.id.startsWith('alphaearth') ? 'cluster clusters k-means' : undefined,
       help: `${v.label} from ${v.reference}, read at each Dataset's footprint.${(() => {
         const src = v.source ? world.sources?.[v.source] : undefined;
         return src ? ` Source: ${src.citation}${src.doi ? ` doi:${src.doi}` : ''} (${src.licence}).` : '';

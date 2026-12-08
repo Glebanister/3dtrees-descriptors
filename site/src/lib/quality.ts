@@ -41,8 +41,8 @@ export const NOT_FOR_OUTLIERS = new Set(['canopy_occlusion_percent', 'understory
 export interface OutlierOptions {
   /** One descriptor, or null for every non-Method descriptor. */
   descriptor: string | null;
-  /** Compare within each group of this category (e.g. platform), or against all Datasets. */
-  baseline: (d: Dataset) => string;
+  /** Compare within each group of this category (e.g. platform), or against all Datasets. null: no group, not checked. */
+  baseline: (d: Dataset) => string | null;
   threshold: number;
 }
 
@@ -73,6 +73,8 @@ export function findOutliers(
   const groups = new Map<string, Dataset[]>();
   for (const d of datasets) {
     const g = baseline(d);
+    // A Dataset without a group (no AlphaEarth type, say) has nothing to be compared with.
+    if (g == null) continue;
     const list = groups.get(g);
     if (list) list.push(d);
     else groups.set(g, [d]);

@@ -150,6 +150,28 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'scatter', x: 'stem_density_per_ha[forestmamba]', y: 'stem_density_per_ha[segmentanytree]', color: 'platform', logX: true, logY: true, diagonal: true },
   },
   {
+    id: 'count-ratio-size',
+    short: 'Tree count ratio vs plot size',
+    title: 'Does one Method find more trees, and does it depend on plot size?',
+    howToRead:
+      'Each dot is a Dataset: trees found (mean of the two Methods, log axis) against SegmentAnyTree’s count divided by ForestMamba’s (log axis). The dashed line is 1×, the same count; the faint lines are ±25%.',
+    example:
+      'Most Datasets sit within ±25% at every size. A funnel that narrows to the right means small plots disagree by a tree or two; a band that sits above or below 1× means one Method finds more trees everywhere.',
+    try: ['Select the Datasets beyond 2×: which platforms and Collections are they?', 'Colour by platform: does MLS sit below 1×?'],
+    spec: { kind: 'scatter', x: 'tree_count_mean', y: 'tree_count_ratio', color: 'platform', logX: true, logY: true, diagonal: false },
+  },
+  {
+    id: 'count-ratio-f1',
+    short: 'Tree count ratio vs F1',
+    title: 'Do the Methods agree on how many trees, or on which trees?',
+    howToRead:
+      'Each dot is a Dataset: tree-matching F1 between the Methods against the ratio of their tree counts (log axis). The dashed line is 1×, the same count.',
+    example:
+      'Dots near 1× with a low F1 count the same number of trees but cut them differently: merges and splits cancel out. Dots far from 1× with a low F1 are where one Method merges or splits trees outright.',
+    try: ['Select near 1× with F1 below 0.5: are they one platform?', 'Set X to point density: do the hidden disagreements happen on sparse scans?'],
+    spec: { kind: 'scatter', x: AGREEMENT, y: 'tree_count_ratio', color: 'platform', logX: false, logY: true, diagonal: false },
+  },
+  {
     id: 'data-holes',
     short: 'Data holes per platform',
     title: 'How much of each scan is empty inside?',
@@ -535,6 +557,8 @@ const AGREEMENT_PAIRS: [x: string, y: string, label: string][] = [
   ['point_density_m2', AGREEMENT, 'Method agreement vs point density'],
   ['canopy_height_p95', AGREEMENT, 'Method agreement vs canopy height'],
   ['stem_density_per_ha[segmentanytree]', AGREEMENT, 'Method agreement vs stem density'],
+  ['tree_count_mean', 'tree_count_ratio', 'Tree count ratio vs trees found'],
+  [AGREEMENT, 'tree_count_ratio', 'Tree count ratio vs tree-matching F1'],
 ];
 
 const variant = (id: string) => /^(.*)\[(.+)\]$/.exec(id);

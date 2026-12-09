@@ -30,7 +30,9 @@ const M = { l: 52, r: 12, t: 8, b: 36 };
 function ticks(lo: number, hi: number, log: boolean): number[] {
   if (log) {
     const out: number[] = [];
-    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) out.push(10 ** e);
+    // Under about two decades (e.g. a ratio from 0.2× to 5×), add 2 and 5 between the powers of ten.
+    const steps = Math.log10(hi / lo) < 2.5 ? [1, 2, 5] : [1];
+    for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of steps) out.push(Number((m * 10 ** e).toPrecision(6)));
     return out.filter((t) => t >= lo && t <= hi);
   }
   const step = 10 ** Math.floor(Math.log10((hi - lo) / 4 || 1));
@@ -247,6 +249,13 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
               {l.text}
             </text>
           ))}
+          {/* A ratio on y: dashed at 1× (the same), faint at ±25%. */}
+          {y.unit === '×' &&
+            [0.8, 1, 1.25]
+              .filter((r) => r >= y0 && r <= y1)
+              .map((r) => (
+                <line key={`r${r}`} x1={M.l} x2={M.l + W} y1={sy(r)} y2={sy(r)} stroke="currentColor" strokeDasharray={r === 1 ? '4 3' : '2 3'} strokeOpacity={r === 1 ? 1 : 0.5} className="text-muted-foreground" pointerEvents="none" />
+              ))}
           {diagonal && <line x1={sx(Math.max(x0, y0))} y1={sy(Math.max(x0, y0))} x2={sx(Math.min(x1, y1))} y2={sy(Math.min(x1, y1))} stroke="currentColor" strokeDasharray="4 3" className="text-muted-foreground" />}
           {drawOrder.map((d) => {
             const own = inSet(d);

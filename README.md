@@ -56,6 +56,14 @@ Ayushi's packages are read-only: every output goes under `/mnt/data/3dtrees/expl
   rebuilt from `3dtrees download <id> --asset 'point-cloud-with-predictions-*'` and
   `python3 snapshots/repair_package.py <original package> repaired/<id>`.
 
+## Add derived descriptors
+
+After merging values: the tree count ratio between the Methods and the mean count it is measured at.
+
+```bash
+python3 snapshots/derive.py --snapshots data/snapshots --base current
+```
+
 ## Add live-catalogue fields
 
 ```bash

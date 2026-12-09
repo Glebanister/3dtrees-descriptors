@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { Check, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, LayoutDashboard, List, Moon, Plus, Share2, Sun, Trees, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -60,7 +60,11 @@ export function Shell() {
       </header>
       {!loading && !error && <SnapshotBanner />}
       <div className="flex">
-        {left && <TopicsRail />}
+        {left && (
+          <Rail side="left" storageKey="explore-rail-left" initial={240} min={180} max={480}>
+            <TopicsRail />
+          </Rail>
+        )}
         <main className="@container min-w-0 flex-1 px-6 py-6">
           {error ? (
             <p className="text-sm text-destructive">Could not load the data: {error.message}. Is the explore server running?</p>
@@ -70,9 +74,76 @@ export function Shell() {
             <Outlet />
           )}
         </main>
-        {right && !loading && !error && <SelectionsRail />}
+        {right && !loading && !error && (
+          <Rail side="right" storageKey="explore-rail-right" initial={360} min={280} max={720}>
+            <SelectionsRail />
+          </Rail>
+        )}
       </div>
       {!loading && !error && <Inspector />}
+    </div>
+  );
+}
+
+// ---- rails: drag the inner edge to resize ----
+
+/**
+ * A side rail whose width you set by dragging its inner edge (or with the arrow keys on it).
+ * Double-click the edge to reset. The width is a layout preference of this browser, so it is
+ * kept in localStorage rather than in links.
+ */
+function Rail({ side, storageKey, initial, min, max, children }: { side: 'left' | 'right'; storageKey: string; initial: number; min: number; max: number; children: ReactNode }) {
+  const clamp = (w: number) => Math.round(Math.max(min, Math.min(max, w)));
+  const [width, setWidth] = useState(() => {
+    const saved = Number(localStorage.getItem(storageKey));
+    return saved ? clamp(saved) : initial;
+  });
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  useEffect(() => {
+    localStorage.setItem(storageKey, String(width));
+  }, [storageKey, width]);
+  // Dragging right widens the left rail and narrows the right one.
+  const dir = side === 'left' ? 1 : -1;
+  return (
+    <div className="sticky top-12 h-[calc(100vh-3rem)] shrink-0" style={{ width }}>
+      {children}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={side === 'left' ? 'Resize the examples' : 'Resize the selections'}
+        aria-valuenow={width}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        tabIndex={0}
+        title="Drag to resize; double-click to reset"
+        className={cn(
+          'absolute inset-y-0 z-10 w-1.5 cursor-col-resize transition-colors hover:bg-ring/40 focus-visible:bg-ring/60 focus-visible:outline-none',
+          side === 'left' ? '-right-[3px]' : '-left-[3px]',
+          dragging && 'bg-ring/60',
+        )}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX, w: width };
+          setDragging(true);
+          document.body.style.cursor = 'col-resize';
+        }}
+        onPointerMove={(e) => drag.current && setWidth(clamp(drag.current.w + dir * (e.clientX - drag.current.x)))}
+        onPointerUp={() => {
+          drag.current = null;
+          setDragging(false);
+          document.body.style.cursor = '';
+        }}
+        onDoubleClick={() => setWidth(initial)}
+        onKeyDown={(e) => {
+          const by = e.shiftKey ? 40 : 10;
+          if (e.key === 'ArrowLeft') setWidth((w) => clamp(w - dir * by));
+          else if (e.key === 'ArrowRight') setWidth((w) => clamp(w + dir * by));
+          else return;
+          e.preventDefault();
+        }}
+      />
     </div>
   );
 }
@@ -88,7 +159,7 @@ const railLink = ({ isActive }: { isActive: boolean }) =>
 function TopicsRail() {
   const { state } = useExplore();
   return (
-    <nav aria-label="Examples" className="sticky top-12 h-[calc(100vh-3rem)] w-60 shrink-0 space-y-5 overflow-y-auto border-r px-3 py-4">
+    <nav aria-label="Examples" className="h-full space-y-5 overflow-y-auto border-r px-3 py-4">
       <div className="space-y-0.5">
         <NavLink to="/" end className={railLink}>
           <House className="size-4" /> Home
@@ -130,7 +201,7 @@ function SelectionsRail() {
   const { evaluated, addSelection, all } = useExplore();
   const free = SELECTION_IDS.length - evaluated.length;
   return (
-    <aside aria-label="Selections" className="sticky top-12 h-[calc(100vh-3rem)] w-[360px] shrink-0 space-y-3 overflow-y-auto border-l bg-muted/20 p-3">
+    <aside aria-label="Selections" className="h-full space-y-3 overflow-y-auto border-l bg-muted/20 p-3">
       <div className="flex items-baseline justify-between px-1">
         <h2 className="text-sm font-semibold">Selections</h2>
         <span className="text-xs text-muted-foreground">{fmtCount(all.length)} Datasets in the Catalog</span>

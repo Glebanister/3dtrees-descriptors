@@ -14,6 +14,7 @@ import { WorldMap } from '@/charts/world-map';
 import { WorldCompare } from '@/charts/world-compare';
 import { GapsTable, type GapRow } from '@/charts/gaps';
 import { Scatter } from '@/charts/scatter';
+import { Agreement, gapOf } from '@/charts/agreement';
 import { CoverageChart } from '@/charts/coverage';
 import { REACH_HELP, REACH_LABEL, REACHES, useNeighbours, type Reach } from '@/lib/coverage';
 import { jsd, ourShares, refVar, viewSources, worldShares, type Shares } from '@/lib/world';
@@ -789,7 +790,12 @@ function useViewBody(
       return {
         chart: (
           <>
-            <PairBar spec={spec} descriptors={descriptors} onSpec={onSpec} />
+            <PairBar
+              pairs={scatterPairs(descriptors)}
+              x={spec.x}
+              y={spec.y}
+              onGo={(p) => onSpec({ ...spec, x: p.x, y: p.y, logX: p.logX, logY: p.logY, diagonal: p.diagonal })}
+            />
             <Scatter
               datasets={all}
               sets={sets}
@@ -808,6 +814,29 @@ function useViewBody(
           </>
         ),
         coverage: { shown: pts.length, total, missing: [[`without both values${spec.logX || spec.logY ? ' (or ≤ 0 on a log axis)' : ''}`, total - pts.length]] },
+        perSet: shownIn(new Set(pts.map((d) => d.id))),
+      };
+    }
+    case 'agreement': {
+      const side = (id: string) => {
+        const d = descriptors.find((x) => x.id === id);
+        return { id, label: d?.label ?? id, unit: d?.unit ?? '' };
+      };
+      const pts = all.filter((d) => gapOf(d, spec.a, spec.b, spec.ratio) !== null);
+      const pairs = scatterPairs(descriptors).filter((p) => p.diagonal);
+      return {
+        chart: (
+          <>
+            <PairBar
+              pairs={pairs}
+              x={spec.b}
+              y={spec.a}
+              onGo={(p) => onSpec({ ...spec, a: p.y, b: p.x, ratio: p.logX && p.logY })}
+            />
+            <Agreement datasets={all} sets={sets} onChoose={onChoose} onHover={onHover} marks={marks} focus={focus} a={side(spec.a)} b={side(spec.b)} ratio={spec.ratio} color={spec.color ? getDim(spec.color) : null} height={full ? 460 : 320} />
+          </>
+        ),
+        coverage: { shown: pts.length, total, missing: [[`without both values${spec.ratio ? ' (or ≤ 0, so no ratio)' : ''}`, total - pts.length]] },
         perSet: shownIn(new Set(pts.map((d) => d.id))),
       };
     }
@@ -1083,6 +1112,23 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
           <CheckField label="y = x line" value={spec.diagonal} onChange={(diagonal) => onChange({ ...spec, diagonal })} />
         </>
       );
+    case 'agreement': {
+      const skewed = (id: string) => {
+        const d = descriptors.find((x) => x.id === id);
+        return d ? isSkewed(d) : spec.ratio;
+      };
+      return (
+        <>
+          <DescriptorSelect label="A" value={spec.a} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, a: v, ratio: skewed(v) })} />
+          <button type="button" title="Swap A and B" aria-label="Swap A and B" className={squareBtn} onClick={() => onChange({ ...spec, a: spec.b, b: spec.a })}>
+            <ArrowLeftRight className="size-4" />
+          </button>
+          <DescriptorSelect label="B" value={spec.b} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, b: v })} />
+          <DimSelect label="Colour" value={spec.color} allowNone="None" onChange={(color) => onChange({ ...spec, color })} />
+          <CheckField label="Ratio (A ÷ B), not difference" value={spec.ratio} onChange={(ratio) => onChange({ ...spec, ratio })} />
+        </>
+      );
+    }
   }
 }
 
@@ -1091,14 +1137,13 @@ const isRef = (k: DimKey) => k.startsWith(REF);
 const squareBtn = 'inline-flex size-8 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground hover:text-foreground';
 
 /**
- * Above every Scatter: step through the common pairs (ours vs world maps, Method vs Method, …)
- * or jump to one. Any other X and Y, set in the settings, shows as a custom pair.
+ * Above every Scatter and Agreement: step through the common pairs (ours vs world maps, Method vs
+ * Method, …) or jump to one. Any other pair, set in the settings, shows as a custom pair.
  */
-function PairBar({ spec, descriptors, onSpec }: { spec: Extract<ChartSpec, { kind: 'scatter' }>; descriptors: DescriptorDef[]; onSpec: (s: ChartSpec) => void }) {
-  const pairs = useMemo(() => scatterPairs(descriptors), [descriptors]);
+function PairBar({ pairs, x, y, onGo }: { pairs: ScatterPair[]; x: string; y: string; onGo: (p: ScatterPair) => void }) {
   if (!pairs.length) return null;
-  const at = pairIndex(pairs, spec.x, spec.y);
-  const go = (p: ScatterPair) => onSpec({ ...spec, x: p.x, y: p.y, logX: p.logX, logY: p.logY, diagonal: p.diagonal });
+  const at = pairIndex(pairs, x, y);
+  const go = onGo;
   const step = (by: number) => go(pairs[at < 0 ? (by > 0 ? 0 : pairs.length - 1) : (at + by + pairs.length) % pairs.length]);
   const groups = [...new Set(pairs.map((p) => p.group))];
   return (
@@ -1109,7 +1154,7 @@ function PairBar({ spec, descriptors, onSpec }: { spec: Extract<ChartSpec, { kin
           <ChevronLeft className="size-4" />
         </button>
         <select className={cn(selectCls, 'min-w-0 max-w-80 flex-1')} value={at} aria-label="Common pairs" onChange={(e) => Number(e.target.value) >= 0 && go(pairs[Number(e.target.value)])}>
-          {at < 0 && <option value={-1}>Custom pair (X and Y in the settings)</option>}
+          {at < 0 && <option value={-1}>Custom pair (set in the settings)</option>}
           {groups.map((g) => (
             <optgroup key={g} label={g}>
               {pairs.map((p, i) =>

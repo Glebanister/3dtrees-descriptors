@@ -18,6 +18,8 @@ export type ChartSpec =
   /** Bins (one variable, or a pair) where the world forest holds more than we do. `against`: 'catalog' or a selection id. */
   | { kind: 'gaps'; rows: DimKey; cols: DimKey | null; measure: Measure; limit: number; against?: string }
   | { kind: 'scatter'; x: string; y: string; color: DimKey | null; logX: boolean; logY: boolean; diagonal: boolean }
+  /** Two measures of the same thing: their mean against A ÷ B (`ratio`) or A − B. */
+  | { kind: 'agreement'; a: string; b: string; ratio: boolean; color: DimKey | null }
   /**
    * World forest with no Dataset like it (AlphaEarth): on the map (`space: 'map'`, cells of world
    * forest) or in AlphaEarth space (a 2D UMAP). `reach`: how similar counts as an analogue.
@@ -150,15 +152,26 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'scatter', x: 'stem_density_per_ha[forestmamba]', y: 'stem_density_per_ha[segmentanytree]', color: 'platform', logX: true, logY: true, diagonal: true },
   },
   {
-    id: 'count-ratio-size',
-    short: 'Tree count ratio vs plot size',
+    id: 'count-agreement',
+    short: 'Tree counts: do the Methods agree?',
     title: 'Does one Method find more trees, and does it depend on plot size?',
     howToRead:
-      'Each dot is a Dataset: trees found (mean of the two Methods, log axis) against SegmentAnyTree’s count divided by ForestMamba’s (log axis). The dashed line is 1×, the same count; the faint lines are ±25%.',
+      'Each dot is a Dataset: trees found (mean of the two Methods, log axis) against SegmentAnyTree’s count divided by ForestMamba’s. Dashed: the same count. Solid: the typical ratio. Dotted: the range 95% of Datasets fall in.',
     example:
-      'Most Datasets sit within ±25% at every size. A funnel that narrows to the right means small plots disagree by a tree or two; a band that sits above or below 1× means one Method finds more trees everywhere.',
-    try: ['Select the Datasets beyond 2×: which platforms and Collections are they?', 'Colour by platform: does MLS sit below 1×?'],
-    spec: { kind: 'scatter', x: 'tree_count_mean', y: 'tree_count_ratio', color: 'platform', logX: true, logY: true, diagonal: false },
+      'A solid line on the dashed one means neither Method finds more trees overall. Dotted lines that close in towards the right mean small plots disagree by a tree or two and large ones agree closely.',
+    try: ['Select the Datasets outside the dotted lines: which platforms and Collections are they?', 'Make a selection per platform: does one sit below 1×?'],
+    spec: { kind: 'agreement', a: 'tree_count[segmentanytree]', b: 'tree_count[forestmamba]', ratio: true, color: 'platform' },
+  },
+  {
+    id: 'canopy-agreement',
+    short: 'Canopy height: LiDAR vs ETH map',
+    title: 'Is our canopy height higher or lower than the world map’s?',
+    howToRead:
+      'Each dot is a Dataset: canopy height p95 (mean of LiDAR and the ETH map) against LiDAR minus the map, in metres. Dashed: the same height. Solid: the typical gap. Dotted: the range 95% of Datasets fall in.',
+    example:
+      'A solid line just below 0 means LiDAR reads slightly lower than the map overall. A gap that changes with height means one of them saturates or smooths tall forest; Datasets tens of metres above the map are stray points, a wrong height datum or a wrong location, not giant trees.',
+    try: ['Colour by location check: are the far points the suspect ones?', 'Select ULS and TLS: does the gap depend on the platform?'],
+    spec: { kind: 'agreement', a: 'lidar_canopy_height_p95', b: 'map_canopy_height_p95', ratio: false, color: 'location_check' },
   },
   {
     id: 'count-ratio-f1',
@@ -404,9 +417,10 @@ export const KIND_LABEL: Record<ChartKind, string> = {
   world: 'vs world',
   gaps: 'Gaps',
   scatter: 'Scatter',
+  agreement: 'Agreement',
 };
 
-export const KINDS: ChartKind[] = ['histogram', 'bars', 'matrix', 'map', 'outliers', 'world', 'gaps', 'coverage', 'scatter'];
+export const KINDS: ChartKind[] = ['histogram', 'bars', 'matrix', 'map', 'outliers', 'world', 'gaps', 'coverage', 'scatter', 'agreement'];
 
 /** What each kind is for, when choosing one. */
 export const KIND_HELP: Record<ChartKind, string> = {
@@ -418,6 +432,7 @@ export const KIND_HELP: Record<ChartKind, string> = {
   world: 'Compare the Catalog with the world’s forests on one reference map, e.g. biome or canopy height.',
   gaps: 'Rank the kinds of forest the Catalog under-samples most, by one or two reference maps.',
   scatter: 'Plot one descriptor against another, e.g. LiDAR vs map canopy height.',
+  agreement: 'Check whether two measures of the same thing agree, e.g. the two Methods’ tree counts: by how much, and does it depend on size?',
   coverage: 'See where the world’s forest has no Dataset like it from space (AlphaEarth), on the map or among all kinds of forest.',
 };
 
@@ -432,6 +447,8 @@ export const KIND_EXAMPLE: Record<ChartKind, string> = {
     'Grey is the share of the world’s forest in each bin (Hansen tree cover 2000 ≥ 30%, sampled by area); below it, the share of our Datasets read from the same map. ×0.2 means the bin holds 5 times less of the Catalog than of the world. JSD sums it up: 0 = same spread as the world, 1 = no overlap.',
   gaps: 'Each row is a bin (or a pair of bins) of the world’s forest. Rows are ranked by world share minus our share, so the top rows are the largest pieces of the world’s forest we under-sample. A click lists our Datasets in the bin.',
   scatter: 'Each point is one Dataset with both values. With the dashed line on, points on it agree; far from it they disagree. ⌘-drag to pick a box of points.',
+  agreement:
+    'Each point is one Dataset: how big the value is against how far A and B are apart (A ÷ B for counts and densities, A − B otherwise). On the dashed line they agree. The solid line is the typical gap, the dotted ones the range 95% of Datasets fall in, worked out again for every selection.',
   coverage:
     'A world forest point has an analogue when a Dataset’s AlphaEarth embedding (a year of satellite imagery, summed up) is within reach of its own. Dark is forest without one. With selections, switch whose gaps to draw; the line above gives each selection’s share of world forest covered.',
 };
@@ -456,6 +473,8 @@ export function defaultSpec(kind: ChartKind): ChartSpec {
       return { kind, x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true };
     case 'coverage':
       return { kind, space: 'map', reach: 'close', color: 'platform' };
+    case 'agreement':
+      return { kind, a: 'tree_count[segmentanytree]', b: 'tree_count[forestmamba]', ratio: true, color: 'platform' };
   }
 }
 
@@ -492,6 +511,8 @@ export function autoTitle(spec: ChartSpec, descriptors: Named[], dimLabel: (k: D
       return `Under-sampled ${lower(dimLabel(spec.rows).replace(/ \(map\)$/, ''))}${spec.cols ? ` × ${lower(dimLabel(spec.cols).replace(/ \(map\)$/, ''))}` : ''}${spec.measure === 'area' ? ', by area' : ''}`;
     case 'scatter':
       return `${descLabel(spec.y)} vs ${lower(descLabel(spec.x))}`;
+    case 'agreement':
+      return `Agreement: ${lower(descLabel(spec.a))} vs ${lower(descLabel(spec.b))}`;
     case 'coverage':
       return `World forest without an analogue${spec.space === 'alphaearth' ? ', in AlphaEarth space' : ', on the map'}${spec.reach !== 'close' ? ` (${spec.reach} reach)` : ''}`;
   }
@@ -525,6 +546,11 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
       const ly = descriptors.find((x) => x.id === spec.y);
       return `One point per Dataset: ${lower(ly?.label ?? spec.y)} against ${lower(lx?.label ?? spec.x)}${spec.color ? `, coloured by ${d(spec.color)}` : ''}${spec.diagonal ? '; dashed line: equal' : ''}.`;
     }
+    case 'agreement': {
+      const la = lower(descriptors.find((x) => x.id === spec.a)?.label ?? spec.a);
+      const lb = lower(descriptors.find((x) => x.id === spec.b)?.label ?? spec.b);
+      return `One point per Dataset: the mean of ${la} and ${lb} against ${spec.ratio ? `${la} ÷ ${lb} (log axes)` : `${la} − ${lb}`}${spec.color ? `, coloured by ${d(spec.color)}` : ''}. Dashed: they agree; solid: the typical gap; dotted: 95% of Datasets.`;
+    }
   }
 }
 
@@ -557,7 +583,6 @@ const AGREEMENT_PAIRS: [x: string, y: string, label: string][] = [
   ['point_density_m2', AGREEMENT, 'Method agreement vs point density'],
   ['canopy_height_p95', AGREEMENT, 'Method agreement vs canopy height'],
   ['stem_density_per_ha[segmentanytree]', AGREEMENT, 'Method agreement vs stem density'],
-  ['tree_count_mean', 'tree_count_ratio', 'Tree count ratio vs trees found'],
   [AGREEMENT, 'tree_count_ratio', 'Tree count ratio vs tree-matching F1'],
 ];
 

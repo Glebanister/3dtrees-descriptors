@@ -77,7 +77,11 @@ SPEC_TS = Path(__file__).resolve().parents[2] / "site" / "src" / "lib" / "spec.t
 def _site_specs() -> list[dict]:
     """The example Views' specs, read from the site so the two cannot drift apart."""
     out = []
-    for lit in re.findall(r"spec: (\{ kind: [^}]*\})", SPEC_TS.read_text()):
+    src = SPEC_TS.read_text()
+    # Constants the examples use, e.g. `const AGREEMENT = '...'`.
+    consts = dict(re.findall(r"^const ([A-Z_]+) = ('[^']*');", src, re.M))
+    for lit in re.findall(r"spec: (\{ kind: [^}]*\})", src):
+        lit = re.sub(r"(:\s*)([A-Z_]+)\b", lambda m: m[1] + consts.get(m[2], m[2]), lit)
         # Quote keys only: values such as 'ref:biome' hold colons too.
         js = re.sub(r"([{,]\s*)(\w+):", r'\1"\2":', lit).replace("'", '"')
         out.append(json.loads(js))
@@ -97,7 +101,7 @@ def test_specs_found():
 @pytest.mark.parametrize("spec", SPECS, ids=lambda s: "-".join(str(v) for v in s.values() if isinstance(v, str)))
 @pytest.mark.parametrize("selections", [[], SELECTION], ids=["plain", "selected"])
 def test_chart_draws(df, spec, selections):
-    needs = [spec.get(k) for k in ("x", "y", "descriptor") if spec.get(k)]
+    needs = [spec.get(k) for k in ("x", "y", "a", "b", "descriptor") if spec.get(k)]
     if spec["kind"] in ("world", "gaps") and kit.world().empty or any(n not in df for n in needs):
         pytest.skip("this snapshot has no world references")
     d = kit.apply_selections(df, selections)
@@ -122,6 +126,8 @@ def test_notebook_runs(tmp_path):
 # field names (3DT-3526).
 ODD_KEYS = [
     {"kind": "scatter", "x": "tree_count[forestmamba]", "y": "tree_count[segmentanytree]", "color": "ref:alphaearth_type", "diagonal": True},
+    {"kind": "agreement", "a": "tree_count[segmentanytree]", "b": "tree_count[forestmamba]", "ratio": True, "color": "platform"},
+    {"kind": "agreement", "a": "lidar_canopy_height_p95", "b": "map_canopy_height_p95", "ratio": False, "color": None},
     {"kind": "bars", "rows": "ref:biome", "color": "bin:point_count"},
     {"kind": "histogram", "descriptor": "tree_count[forestmamba]", "color": "ref:biome", "facet": "bin:point_count", "log": True},
     {"kind": "map", "color": "ref:biome"},

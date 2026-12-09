@@ -23,7 +23,7 @@ import json
 import shutil
 from pathlib import Path
 
-BUILDER = "derive-2"
+BUILDER = "derive-3"
 
 A, B = "segmentanytree", "forestmamba"
 COUNT = "tree_count[{}]"
@@ -44,27 +44,14 @@ DERIVED = [
             "with the tree-matching F1."
         ),
     },
-    {
-        "id": "tree_count_mean",
-        "label": "Trees found (mean of the two Methods)",
-        "unit": "trees",
-        "basis": "method",
-        "category": "Method agreement",
-        "skewed": True,
-        "computed": True,
-        "description": "Mean of the tree counts from SegmentAnyTree and ForestMamba: the size a count ratio is measured at.",
-    },
 ]
 
 
 def derive(values: dict) -> dict[str, float | None]:
     a, b = values.get(COUNT.format(A)), values.get(COUNT.format(B))
     if a is None or b is None:
-        return {"tree_count_ratio": None, "tree_count_mean": None}
-    return {
-        "tree_count_ratio": round((a + 1) / (b + 1), 4),
-        "tree_count_mean": round((a + b) / 2, 1),
-    }
+        return {"tree_count_ratio": None}
+    return {"tree_count_ratio": round((a + 1) / (b + 1), 4)}
 
 
 def main() -> int:

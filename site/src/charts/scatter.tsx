@@ -22,6 +22,10 @@ interface Props extends ChartProps {
   labels?: { xy: [number, number]; text: string; tip: React.ReactNode }[];
   /** Under the chart, after the legend; replaces the default line. */
   footer?: React.ReactNode;
+  /** Horizontal lines across the chart with a hover tip (e.g. a median and its 95% range). */
+  rules?: { y: number; color?: string; dash?: string; muted?: boolean; tip: React.ReactNode }[];
+  /** More lines for a point's tip, after the x and y values. */
+  tipExtra?: (d: Dataset) => React.ReactNode;
 }
 
 const BASE = 'var(--base-mark)';
@@ -64,7 +68,7 @@ export interface DensityLayer {
   color?: string;
 }
 
-export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, x, y, color, logX, logY, diagonal, height, density = [], labels = [], footer }: Props) {
+export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, x, y, color, logX, logY, diagonal, height, density = [], labels = [], footer, rules = [], tipExtra }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const [lasso, setLassoState] = useState<[number, number][] | null>(null);
@@ -249,13 +253,15 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
               {l.text}
             </text>
           ))}
-          {/* A ratio on y: dashed at 1× (the same), faint at ±25%. */}
-          {y.unit === '×' &&
-            [0.8, 1, 1.25]
-              .filter((r) => r >= y0 && r <= y1)
-              .map((r) => (
-                <line key={`r${r}`} x1={M.l} x2={M.l + W} y1={sy(r)} y2={sy(r)} stroke="currentColor" strokeDasharray={r === 1 ? '4 3' : '2 3'} strokeOpacity={r === 1 ? 1 : 0.5} className="text-muted-foreground" pointerEvents="none" />
-              ))}
+          {rules.map((r, i) =>
+            r.y >= y0 && r.y <= y1 ? (
+              <g key={`rule${i}`}>
+                <line x1={M.l} x2={M.l + W} y1={sy(r.y)} y2={sy(r.y)} stroke={r.color ?? 'currentColor'} strokeWidth={r.dash ? 1.25 : 1.5} strokeDasharray={r.dash} className={r.color ? undefined : r.muted ? 'text-muted-foreground' : 'text-foreground'} pointerEvents="none" />
+                {/* A wide invisible line, so the thin one is easy to hover. */}
+                <line x1={M.l} x2={M.l + W} y1={sy(r.y)} y2={sy(r.y)} stroke="transparent" strokeWidth={8} onMouseMove={(e) => setTip({ ...localPoint(e, ref.current), content: r.tip })} onMouseLeave={() => setTip(null)} />
+              </g>
+            ) : null,
+          )}
           {diagonal && <line x1={sx(Math.max(x0, y0))} y1={sy(Math.max(x0, y0))} x2={sx(Math.min(x1, y1))} y2={sy(Math.min(x1, y1))} stroke="currentColor" strokeDasharray="4 3" className="text-muted-foreground" />}
           {drawOrder.map((d) => {
             const own = inSet(d);
@@ -287,6 +293,7 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
                           <div>
                             {y.label}: {fmtValue(d.values[y.id], y.unit)}
                           </div>
+                          {tipExtra?.(d)}
                           {color && <div>{labelOf(color, color.of(d)[0] ?? '–')}</div>}
                           <SetCounts sets={own} items={[d]} fmt={() => 'yes'} />
                           <div className="text-muted-foreground">Click to see it; {MOD}-click to pick it; {MOD}-drag to lasso many.</div>

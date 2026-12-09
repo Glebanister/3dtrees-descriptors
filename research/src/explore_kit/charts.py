@@ -1,5 +1,5 @@
 """The site's chart kinds in Altair, from the same spec (site/src/lib/spec.ts):
-matrix, bars, histogram, map, outliers, world, gaps, scatter, coverage. A starting point: change
+matrix, bars, histogram, map, outliers, world, gaps, scatter, agreement, coverage. A starting point: change
 them freely."""
 
 from __future__ import annotations
@@ -150,6 +150,32 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
             line = alt.Chart(pd.DataFrame({fx: [0.0, hi], fy: [0.0, hi]})).mark_line(strokeDash=[4, 3], color="#94a3b8").encode(x=f"{fx}:Q", y=f"{fy}:Q")
             return pts + line
         return pts
+
+    if kind == "agreement":
+        # Mean of A and B against A / B (ratio, log axes) or A - B. Lines from the data: dashed
+        # where they agree, solid the median gap, dotted the range 95% of Datasets fall in.
+        a, b, ratio = spec["a"], spec["b"], bool(spec.get("ratio"))
+        t = df[df[a].notna() & df[b].notna()].copy()
+        if ratio:
+            t = t[(t[a] > 0) & (t[b] > 0)]
+        t["size"] = (t[a] + t[b]) / 2
+        t["gap"] = t[a] / t[b] if ratio else t[a] - t[b]
+        if spec.get("color") and sel is None:
+            t = _with(t, df, spec["color"], how="left")
+        scale = alt.Scale(type="log" if ratio else "linear")
+        gap_title = f"{a} / {b}" if ratio else f"{a} - {b}"
+        pts = alt.Chart(_safe(t)).mark_circle(size=24, opacity=0.8).encode(
+            x=alt.X("size:Q", title=f"mean of {a} and {b}", scale=scale),
+            y=alt.Y("gap:Q", title=gap_title, scale=scale),
+            color=colour(spec.get("color")), tooltip=["id", "title", alt.Tooltip(f"{_f(a)}:Q", title=a), alt.Tooltip(f"{_f(b)}:Q", title=b), alt.Tooltip("gap:Q", title=gap_title)],
+        )
+        lines = [(1.0 if ratio else 0.0, [4, 3])]
+        if len(t) >= 5:
+            lines.append((float(t["gap"].median()), []))
+        if len(t) >= 20:
+            lines += [(float(t["gap"].quantile(q)), [1.5, 3]) for q in (0.025, 0.975)]
+        rules = [alt.Chart(pd.DataFrame({"gap": [v]})).mark_rule(strokeDash=dash, color="#64748b").encode(y="gap:Q") for v, dash in lines]
+        return alt.layer(pts, *rules)
 
     if kind == "coverage":
         pts = coverage_points(df, spec.get("reach", "close"), spec.get("against") or "catalog")

@@ -58,7 +58,7 @@ Ayushi's packages are read-only: every output goes under `/mnt/data/3dtrees/expl
 
 ## Add derived descriptors
 
-After merging values: the tree count ratio between the Methods and the mean count it is measured at.
+After merging values: the tree count ratio between the Methods.
 
 ```bash
 python3 snapshots/derive.py --snapshots data/snapshots --base current

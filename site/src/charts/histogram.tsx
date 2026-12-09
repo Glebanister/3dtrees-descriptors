@@ -4,7 +4,7 @@ import { SELECTION_IDS, type Range } from '@/lib/selection';
 import type { DimKey } from '@/lib/dims';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
-import { choice, litCategories, litOpacity, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
+import { choice, litCategories, litOpacity, localPoint, Pulse, SetCounts, spotlit, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
 
 type Value = (d: Dataset) => number | null | undefined;
 
@@ -89,6 +89,7 @@ export function Histogram({
   const legendLit = litCategories(focus, dim);
 
   const usable = useMemo(() => histValues(datasets, value, log), [datasets, value, log]);
+  const spot = spotlit(sets, usable);
   const dom = domain ?? valueDomain(usable, value, log);
   const n = binCount(dom, bins, log);
   const integer = n === Math.round(dom[1] - dom[0]) + 1 && !log && bins <= 0;
@@ -330,7 +331,32 @@ export function Histogram({
               );
             })];
           })}
-          {sets.map((s) => {
+          {spot &&
+            // A small selection: each of its Datasets is a dot, stacked in its bin from the axis up.
+            layout.flatMap((c, i) => {
+              const x0 = x(c.lo);
+              const x1 = x(c.hi);
+              const per = sets.map((s) => c.items.filter((it) => s.members.has(it.id)));
+              const cols = per.filter((p) => p.length).length;
+              let col = 0;
+              return per.flatMap((ds, si) => {
+                if (!ds.length) return [];
+                const s = sets[si];
+                const cx = (x0 + x1) / 2 + (col++ - (cols - 1) / 2) * Math.min(9, (x1 - x0) / Math.max(1, cols));
+                const room = height - m.b - m.t - 10;
+                const gap = Math.min(9, room / ds.length);
+                return ds.map((d, j) => {
+                  const cy = height - m.b - 6 - j * gap;
+                  return (
+                    <g key={`${i}-${s.selection.id}-${d.id}`} pointerEvents="none">
+                      <Pulse cx={cx} cy={cy} r={4} color={s.color} />
+                      <circle cx={cx} cy={cy} r={4} fill={s.color} stroke="var(--background)" strokeWidth={1.5} />
+                    </g>
+                  );
+                });
+              });
+            })}
+          {!spot && sets.map((s) => {
             // The selection's own histogram, as a stepped outline.
             let d = '';
             layout.forEach((c, i) => {

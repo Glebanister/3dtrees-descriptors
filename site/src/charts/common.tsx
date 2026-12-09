@@ -3,6 +3,8 @@ import { colorOf, labelOf, type Dim, type DimKey } from '@/lib/dims';
 import { matches, type Evaluated, type Rule, type SelectionId } from '@/lib/selection';
 import type { Dataset } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { fmtCount } from '@/lib/format';
+import { useExplore } from '@/state/explore';
 
 /** Width of a container, kept current on resize. */
 export function useWidth<T extends HTMLElement>(): [RefObject<T>, number] {
@@ -163,6 +165,66 @@ export function SetCounts({ sets, items, fmt = String }: { sets: Evaluated[]; it
           <div key={s.selection.id} style={{ color: s.color }}>
             Selection {s.selection.id}: {fmt(n)}
           </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * A selection with at most this many Datasets in a chart is "small": its Datasets get bigger
+ * marks and a pulsing ring, so a handful of dots among two thousand can be found at a glance.
+ */
+export const SPOTLIGHT_MAX = 40;
+
+/** Is any shown selection small in this chart (counting only the Datasets the chart draws)? */
+export function spotlit(sets: Evaluated[], drawn: { id: number }[]): boolean {
+  if (!sets.length) return false;
+  const ids = new Set(drawn.map((d) => d.id));
+  let n = 0;
+  for (const s of sets) for (const id of s.members) if (ids.has(id) && ++n > SPOTLIGHT_MAX) return false;
+  return n > 0;
+}
+
+/** A ring that grows out of a mark and fades, again and again (still for reduced motion). */
+export function Pulse({ cx, cy, r, color }: { cx: number; cy: number; r: number; color: string }) {
+  return <circle className="spot-pulse" cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" />;
+}
+
+/**
+ * Every selection in a chart's legend, paused ones too (dimmed), so pausing one never moves the
+ * chart. Each entry is a switch: click to hide the selection from all charts, or bring it back.
+ */
+export function SelectionKey({ swatch = 'dot' }: { swatch?: 'dot' | 'ring' | 'line' }) {
+  const { evaluated, updateSelection } = useExplore();
+  const list = evaluated.filter((e) => e.members.size > 0);
+  return (
+    <>
+      {list.map((e) => {
+        const off = !!e.selection.paused;
+        const id = e.selection.id;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={!off}
+            title={off ? `Show selection ${id} on the charts` : `Hide selection ${id} from the charts`}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              updateSelection(id, (s) => ({ ...s, paused: !s.paused }));
+            }}
+            className={cn('-mx-1 inline-flex items-center gap-1.5 rounded px-1 transition-opacity hover:bg-muted hover:text-foreground', off && 'opacity-45')}
+          >
+            {swatch === 'line' ? (
+              <span className="inline-block h-[3px] w-4 rounded" style={{ background: off ? 'transparent' : e.color, outline: off ? `1px dashed ${e.color}` : undefined }} />
+            ) : swatch === 'ring' ? (
+              <span className={cn('inline-block size-3 rounded-full', off ? 'border-[1.5px] border-dashed' : 'border-[2.5px]')} style={{ borderColor: e.color }} />
+            ) : (
+              <span className={cn('inline-block size-2.5 rounded-full', off && 'border-[1.5px] border-dashed')} style={off ? { borderColor: e.color } : { background: e.color }} />
+            )}
+            <span className={cn(off && 'line-through decoration-1')}>Selection {id}</span>
+            <span className="tabular-nums opacity-70">{fmtCount(e.members.size)}</span>
+          </button>
         );
       })}
     </>

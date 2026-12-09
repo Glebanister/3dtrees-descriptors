@@ -175,3 +175,30 @@ body {
   @apply cursor-pointer text-link underline-offset-4 hover:underline;
 }
 
+
+/* Small selections: a ring that grows out of each Dataset and fades, so a few dots are easy to find. */
+@keyframes spot-pulse {
+  0% { transform: scale(1); opacity: 0.85; }
+  70%, 100% { transform: scale(3); opacity: 0; }
+}
+.spot-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spot-pulse 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+/* The same on a map, where each Dataset is an HTML marker. */
+.spot-marker { position: relative; width: 0; height: 0; pointer-events: none; }
+.spot-marker::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--r) * -1);
+  top: calc(var(--r) * -1);
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  border-radius: 9999px;
+  border: 2px solid var(--c);
+  animation: spot-pulse 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spot-pulse, .spot-marker::after { animation: none; transform: scale(1.8); opacity: 0.5; }
+}

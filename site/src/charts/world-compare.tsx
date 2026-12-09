@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { labelOf, type Dim } from '@/lib/dims';
 import { pct } from '@/lib/format';
 import { fmtRatio, type Shares } from '@/lib/world';
-import { choice, localPoint, PICK_HINT, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { useExplore } from '@/state/explore';
+import { choice, localPoint, PICK_HINT, SelectionKey, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
   dim: Dim;
@@ -57,18 +58,16 @@ export function WorldCompare({ datasets, sets, onChoose, marks = [], focus, dim,
   const rowH = 22;
   const top = 34;
 
+  // Paused selections keep their legend entry, so pausing one does not move the chart.
+  const anySelection = useExplore().evaluated.some((e) => e.members.size > 0);
   return (
     <div ref={ref} className="relative" onMouseLeave={() => setTip(null)}>
-      {sets.length > 0 && (
+      {anySelection && (
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-4 rounded-sm" style={{ background: BASE }} /> Catalog
           </span>
-          {sets.map((s) => (
-            <span key={s.selection.id} className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: s.color }} /> Selection {s.selection.id}
-            </span>
-          ))}
+          <SelectionKey />
         </div>
       )}
       {width > 0 && (

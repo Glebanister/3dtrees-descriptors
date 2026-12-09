@@ -4,7 +4,8 @@ import { matches } from '@/lib/selection';
 import { fmtCompact, fmtValue, plural } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { useExplore } from '@/state/explore';
+import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, Pulse, SelectionKey, SetCounts, spotlit, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
   x: { id: string; label: string; unit: string };
@@ -131,6 +132,10 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
   for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
   const lit = litCategories(focus, color?.key);
   const inSet = (d: Dataset) => sets.filter((s) => s.members.has(d.id));
+  const anySelection = useExplore().evaluated.some((e) => e.members.size > 0);
+  // A small selection: bigger solid dots on top, each with a pulsing ring.
+  const spot = spotlit(sets, pts);
+  const drawOrder = sets.length ? [...pts.filter((d) => !inSet(d).length), ...pts.filter((d) => inSet(d).length)] : pts;
 
   const toLocal = (e: React.MouseEvent) => {
     const r = svgRef.current!.getBoundingClientRect();
@@ -151,9 +156,10 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
 
   return (
     <div ref={ref} className="relative select-none" onMouseLeave={() => setTip(null)}>
-      {color && (
+      {(color || anySelection) && (
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
+          {color && <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
+          <SelectionKey />
         </div>
       )}
       {width > 0 && (
@@ -240,17 +246,20 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
             </text>
           ))}
           {diagonal && <line x1={sx(Math.max(x0, y0))} y1={sy(Math.max(x0, y0))} x2={sx(Math.min(x1, y1))} y2={sy(Math.min(x1, y1))} stroke="currentColor" strokeDasharray="4 3" className="text-muted-foreground" />}
-          {pts.map((d) => {
+          {drawOrder.map((d) => {
             const own = inSet(d);
+            const big = spot && own.length > 0;
             const ring = picked.get(d.id);
             return (
               <g key={d.id}>
                 <circle
                   cx={sx(d.values[x.id]!)}
                   cy={sy(d.values[y.id]!)}
-                  r={own.length ? 4 : 3}
+                  r={big ? 6 : own.length ? 4 : 3}
                   fill={own.length ? own[0].color : fill(d)}
-                  opacity={litOpacity(lit, color?.of(d)[0], sets.length && !own.length ? 0.35 : 0.85)}
+                  stroke={big ? 'var(--background)' : undefined}
+                  strokeWidth={big ? 1.5 : undefined}
+                  opacity={big ? 1 : litOpacity(lit, color?.of(d)[0], sets.length && !own.length ? (spot ? 0.25 : 0.35) : 0.85)}
                   className="cursor-pointer"
                   onClick={(e) => onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], d.title ?? `Dataset ${d.id}`, e))}
                   onMouseLeave={() => setTip(null)}
@@ -274,6 +283,7 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
                     })
                   }
                 />
+                {big && <Pulse cx={sx(d.values[x.id]!)} cy={sy(d.values[y.id]!)} r={6} color={own[0].color} />}
                 {ring && <circle cx={sx(d.values[x.id]!)} cy={sy(d.values[y.id]!)} r={6.5} fill="none" stroke={ring} strokeWidth={2} pointerEvents="none" />}
               </g>
             );

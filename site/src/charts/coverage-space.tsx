@@ -7,7 +7,8 @@ import { analogues, type Neighbours } from '@/lib/coverage';
 import type { AlphaEarthType, Dataset, WorldTable } from '@/lib/types';
 import { useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, Tip, useWidth, type ChartProps, type Mark, type TipState } from './common';
+import { useExplore } from '@/state/explore';
+import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, Pulse, SelectionKey, spotlit, Tip, useWidth, type ChartProps, type Mark, type TipState } from './common';
 
 /**
  * Pale (has an analogue) to dark ink (none), the same scale as the map's cells. Lightness only, no hue:
@@ -295,6 +296,8 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
 
   // --- Datasets, drawn on their own canvas.
   const colorKeys = useMemo(() => (color ? categories(color, pts) : []), [color, pts]);
+  // A small selection: bigger solid dots, each with a pulsing ring drawn in the SVG on top.
+  const spot = spotlit(sets, pts);
   const dotStyle = useMemo(() => {
     const lit = litCategories(focus, color?.key);
     const picked = new Map<number, string>();
@@ -304,12 +307,13 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       const k = color?.of(d)[0];
       const fill = own ? own.color : !color ? 'var(--base-mark)' : k === undefined ? '#cbd5e1' : colorOf(color, k, colorKeys.indexOf(k));
       const faded = sets.length > 0 && !own;
-      return { d, fill, own: !!own, faded: lit ? !(k !== undefined && lit.has(k)) : faded, alpha: litOpacity(lit, k, faded ? 0.3 : 0.95), ring: picked.get(d.id) };
+      const alpha = spot && own ? 1 : litOpacity(lit, k, faded ? (spot ? 0.2 : 0.3) : 0.95);
+      return { d, fill, own: !!own, faded: lit ? !(k !== undefined && lit.has(k)) : faded, alpha, ring: picked.get(d.id), pulse: spot && own ? own.color : undefined };
     });
     // Faded first, then the rest, then selection members on top.
     const rank = (s: (typeof out)[number]) => (s.faded ? 0 : 1) + (s.own ? 1 : 0);
     return out.sort((a, b) => rank(a) - rank(b));
-  }, [pts, sets, marks, color, colorKeys, focus]);
+  }, [pts, sets, marks, color, colorKeys, focus, spot]);
   const r0 = Math.min(5, 2.8 * Math.max(1, Math.sqrt(zoom) * 0.7));
   const dotXY = useMemo(() => dotStyle.map(({ d }) => [sx(d.values.alphaearth_x!), sy(d.values.alphaearth_y!)] as const), [dotStyle, v.cx, v.cy, v.u, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -324,13 +328,15 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       const [x, y] = dotXY[i];
       if (x < -10 || y < -10 || x > cw + 10 || y > height + 10) continue;
       const s = dotStyle[i];
-      const r = (s.own ? r0 * 1.3 : r0) + (i === hoverDot ? 1.5 : 0);
+      const r = (s.pulse ? Math.max(6, r0 * 1.3) : s.own ? r0 * 1.3 : r0) + (i === hoverDot ? 1.5 : 0);
       g.globalAlpha = s.alpha;
       g.fillStyle = s.fill === 'var(--base-mark)' ? base : s.fill;
       g.beginPath();
       g.arc(x, y, r, 0, Math.PI * 2);
       g.fill();
+      if (s.pulse) g.lineWidth = 1.5;
       g.stroke();
+      if (s.pulse) g.lineWidth = 0.8;
       if (s.ring) {
         g.globalAlpha = 1;
         g.strokeStyle = s.ring;
@@ -424,6 +430,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       </>
     );
   };
+  const anySelection = useExplore().evaluated.some((e) => e.members.size > 0);
   const dotTip = (d: Dataset) => {
     const own = sets.filter((s) => s.members.has(d.id));
     const t = getDim(TYPE_DIM).of(d)[0];
@@ -510,9 +517,10 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
 
   return (
     <div ref={ref} className="relative select-none" onMouseLeave={() => setTip(null)}>
-      {color && (
+      {(color || anySelection) && (
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
+          {color && <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
+          <SelectionKey />
         </div>
       )}
       <div className={cn('flex gap-4', !side && 'flex-col')}>
@@ -570,6 +578,12 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
                   </text>
                 );
               })}
+              {spot &&
+                dotStyle.map((st, i) =>
+                  st.pulse && dotXY[i][0] >= 0 && dotXY[i][1] >= 0 && dotXY[i][0] <= cw && dotXY[i][1] <= height ? (
+                    <Pulse key={st.d.id} cx={dotXY[i][0]} cy={dotXY[i][1]} r={Math.max(6, r0 * 1.3)} color={st.pulse} />
+                  ) : null,
+                )}
               {lasso && lasso.length > 1 && (
                 <polygon points={lasso.map((p) => p.join(',')).join(' ')} fill="currentColor" fillOpacity={0.06} stroke="currentColor" strokeDasharray="3 2" className="text-foreground" pointerEvents="none" />
               )}

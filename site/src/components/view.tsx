@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { ColorLegend, type Choice, type Mark } from '@/charts/common';
+import { ColorLegend, SelectionKey, spotlit, type Choice, type Mark } from '@/charts/common';
 import { Histogram, histValues, valueDomain } from '@/charts/histogram';
 import { Matrix } from '@/charts/matrix';
 import { OutlierTable } from '@/charts/outliers';
@@ -436,16 +436,24 @@ function useViewBody(
   scopeSets: Evaluated[] = sets,
   onHover?: (rule: Rule | null) => void,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
-  const { world, state } = useExplore();
+  const { world, state, evaluated } = useExplore();
+  // Paused selections keep their place in a chart's controls, so pausing one never moves the chart.
+  const listed = evaluated.filter((e) => e.members.size > 0);
   // Hooks run on every render, so the pairs load only when this view is a Coverage chart.
   const nbQ = useNeighbours(spec.kind === 'coverage' ? state?.snapshot : null, world);
   // Kept in the spec, so the address carries it like any other setting.
   const outlierScope = spec.kind === 'outliers' ? (spec.scope ?? 'sets') : 'sets';
   const setOutlierScope = (scope: 'sets' | 'all') => spec.kind === 'outliers' && onSpec({ ...spec, scope });
   const shownIn = (ids: Set<number>) =>
-    sets.length ? (
+    listed.length ? (
       <p className="flex flex-wrap gap-x-3">
-        {sets.map((s) => {
+        {listed.map((s) => {
+          if (s.selection.paused)
+            return (
+              <span key={s.selection.id} className="opacity-45" style={{ color: s.color }}>
+                Selection {s.selection.id}: hidden
+              </span>
+            );
           let n = 0;
           for (const id of s.members) if (ids.has(id)) n++;
           return (
@@ -495,7 +503,7 @@ function useViewBody(
       return {
         chart: (
           <>
-            <DimLegend dim={spec.color} datasets={drawn} sets={sets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
+            <DimLegend dim={spec.color} datasets={drawn} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
             <div className="mt-2">
               <StackedBars datasets={drawn} sets={sets} onChoose={onChoose} marks={marks} focus={focus} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
             </div>
@@ -532,7 +540,7 @@ function useViewBody(
         const keys = categories(facet, usable, 12);
         chart = (
           <>
-          {color && <DimLegend dim={spec.color} datasets={usable} sets={sets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
+          <DimLegend dim={spec.color} datasets={usable} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
           <div className={cn('mt-2 grid gap-x-6 gap-y-4', full ? 'grid-cols-2' : 'grid-cols-2')}>
             {keys.map((k, i) => {
               const ds = usable.filter((d) => facet.of(d).includes(k));
@@ -569,7 +577,7 @@ function useViewBody(
       } else {
         chart = (
           <>
-            <DimLegend dim={spec.color} datasets={usable} sets={sets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
+            <DimLegend dim={spec.color} datasets={usable} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
             <Histogram datasets={usable} sets={sets} onChoose={onChoose} marks={marks} focus={focus} descriptor={spec.descriptor} value={value} unit={desc?.unit} log={log} domain={domain} bins={spec.bins} height={full ? 260 : 170} {...groupProps} />
           </>
         );
@@ -700,19 +708,24 @@ function useViewBody(
           ids: idsOf.get(k) ?? [],
         }))
         .sort((a, b) => b.world - b.ours - (a.world - a.ours));
-      const header = scopeSets.length ? (
+      const header = listed.length ? (
         <div role="radiogroup" className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
-          {['catalog', ...scopeSets.map((s) => s.selection.id)].map((k) => (
-            <button
-              key={k}
-              role="radio"
-              aria-checked={against === k}
-              onClick={() => onSpec({ ...spec, against: k })}
-              className={cn('rounded px-2 py-1', against === k ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground')}
-            >
-              {k === 'catalog' ? 'Rank against the Catalog' : `Against selection ${k}`}
-            </button>
-          ))}
+          {['catalog', ...listed.map((e) => e.selection.id)].map((k) => {
+            const off = k !== 'catalog' && !scopeSets.some((s) => s.selection.id === k);
+            return (
+              <button
+                key={k}
+                role="radio"
+                aria-checked={against === k}
+                disabled={off}
+                title={off ? `Selection ${k} is hidden` : undefined}
+                onClick={() => onSpec({ ...spec, against: k })}
+                className={cn('rounded px-2 py-1', against === k && !off ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground', off && 'opacity-45')}
+              >
+                {k === 'catalog' ? 'Rank against the Catalog' : `Against selection ${k}`}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <span className="text-xs text-muted-foreground">Ranked against the whole Catalog; make a selection to rank against it instead.</span>
@@ -818,7 +831,6 @@ function noWorld(total: number, none: boolean): { chart: ReactNode; coverage: Co
 function DimLegend({
   dim,
   datasets,
-  sets,
   marks,
   focus,
   onChoose,
@@ -826,7 +838,6 @@ function DimLegend({
 }: {
   dim: DimKey | null;
   datasets: Dataset[];
-  sets: Evaluated[];
   marks: Mark[];
   focus?: Rule;
   onChoose: (c: Choice) => void;
@@ -834,16 +845,16 @@ function DimLegend({
 }) {
   const d = dim ? getDim(dim) : null;
   const keys = d ? categories(d, datasets, 10) : [];
-  if (!keys.length && !sets.length) return null;
+  // Paused selections keep their entry, so pausing one does not move the chart under it.
+  const { evaluated, shown } = useExplore();
+  const anySelection = evaluated.some((e) => e.members.size > 0);
+  // A small selection is drawn as dots on Histograms, a line otherwise.
+  const dots = spotlit(shown, datasets);
+  if (!keys.length && !anySelection) return null;
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {d && <ColorLegend color={d} keys={keys} datasets={datasets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} shape="square" />}
-      {sets.map((s) => (
-        <span key={s.selection.id} className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-[3px] w-4 rounded" style={{ background: s.color }} />
-          Selection {s.selection.id}
-        </span>
-      ))}
+      <SelectionKey swatch={dots ? 'dot' : 'line'} />
     </div>
   );
 }

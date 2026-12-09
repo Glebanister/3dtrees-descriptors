@@ -6,6 +6,7 @@ import { analogues, cellLabel, cells as toCells, covered, coveredShare, memberMa
 import type { WorldTable } from '@/lib/types';
 import { useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { useExplore } from '@/state/explore';
 import { choice, MOD, type ChartProps } from './common';
 import { CoverageSpace, mix } from './coverage-space';
 import { WorldMap } from './world-map';
@@ -45,32 +46,42 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
   const cov = current?.cov ?? catalog;
   const whose = current ? `selection ${current.s.selection.id}` : 'the Catalog';
 
+  // Hidden (paused) selections keep their place in the header, so the map below does not move.
+  const listed = useExplore().evaluated.filter((e) => e.members.size > 0);
   const share = (c: Uint8Array) => `${(coveredShare(c) * 100).toFixed(1)}%`;
   const header = (
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
       <span>
         World forest with an analogue within {reach} reach ({REACH_HELP[reach]}): Catalog <span className="font-medium text-foreground">{share(catalog)}</span>
-        {bySet.map(({ s, cov: c }) => (
-          <span key={s.selection.id}>
-            {' '}
-            · <span style={{ color: s.color }}>{s.selection.id}</span> <span className="font-medium text-foreground">{share(c)}</span>
-          </span>
-        ))}
+        {listed.map((e) => {
+          const c = bySet.find((x) => x.s.selection.id === e.selection.id)?.cov;
+          return (
+            <span key={e.selection.id} className={cn(!c && 'opacity-45')} title={c ? undefined : `Selection ${e.selection.id} is hidden`}>
+              {' '}
+              · <span style={{ color: e.color }}>{e.selection.id}</span> <span className="font-medium text-foreground">{c ? share(c) : '–'}</span>
+            </span>
+          );
+        })}
         .
       </span>
-      {bySet.length > 0 && (
+      {listed.length > 0 && (
         <div role="radiogroup" className="inline-flex rounded-md border bg-muted/40 p-0.5">
-          {['catalog', ...bySet.map((x) => x.s.selection.id)].map((k) => (
-            <button
-              key={k}
-              role="radio"
-              aria-checked={against === k}
-              onClick={() => onAgainst(k)}
-              className={cn('rounded px-2 py-1', against === k ? 'bg-background font-medium text-foreground shadow-sm' : '')}
-            >
-              {k === 'catalog' ? 'Gaps of the Catalog' : `Gaps of selection ${k}`}
-            </button>
-          ))}
+          {['catalog', ...listed.map((e) => e.selection.id)].map((k) => {
+            const off = k !== 'catalog' && !bySet.some((x) => x.s.selection.id === k);
+            return (
+              <button
+                key={k}
+                role="radio"
+                aria-checked={against === k}
+                disabled={off}
+                title={off ? `Selection ${k} is hidden` : undefined}
+                onClick={() => onAgainst(k)}
+                className={cn('rounded px-2 py-1', against === k && !off ? 'bg-background font-medium text-foreground shadow-sm' : '', off && 'opacity-45')}
+              >
+                {k === 'catalog' ? 'Gaps of the Catalog' : `Gaps of selection ${k}`}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

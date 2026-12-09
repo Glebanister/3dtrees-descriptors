@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import type { Feature, FeatureCollection } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Hand, Maximize, Minus, Plus, SquareDashedMousePointer } from 'lucide-react';
+import { Hand, LocateFixed, Maximize, Minus, Plus, SquareDashedMousePointer } from 'lucide-react';
 import type { Dataset } from '@/lib/types';
 import { categories, colorOf, type Dim } from '@/lib/dims';
 import { fmtCount } from '@/lib/format';
@@ -11,7 +11,7 @@ import { LOCATION_LABEL, PLATFORM_LABEL } from '@/lib/meaning';
 import { isDark, useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { choice, ColorLegend, litCategories, localPoint, Tip, useWidth, type ChartProps, type Choice, type Mark, type TipState, MOD } from './common';
+import { choice, ColorLegend, litCategories, localPoint, SelectionKey, spotlit, Tip, useWidth, type ChartProps, type Choice, type Mark, type TipState, MOD } from './common';
 
 type Mode = 'pan' | 'select';
 type Box = [number, number, number, number];
@@ -60,7 +60,10 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
 
   /** Dots as GeoJSON, with their look precomputed: the map only reads properties. */
   const dark = useDark();
-  const halo = cells ? (dark ? '#0a0a0a' : '#ffffff') : null;
+  const page = dark ? '#0a0a0a' : '#ffffff';
+  const halo = cells ? page : null;
+  // A small selection: its Datasets become large solid dots with a pulsing ring (markers below).
+  const spot = spotlit(sets, located);
   const dots = useMemo((): FeatureCollection => {
     const fill = (d: Dataset): string => {
       const k = color?.of(d)[0];
@@ -84,18 +87,19 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
           properties: {
             id: d.id,
             fill: c,
-            fo: approx ? 0 : off ? 0.08 : dim ? 0.25 : 0.9,
-            r: set ? 4.6 : 3.6,
+            fo: spot && set ? 1 : approx ? 0 : off ? 0.08 : dim ? (spot ? 0.18 : 0.25) : 0.9,
+            r: set ? (spot ? 6.5 : 4.6) : 3.6,
             // Over coverage cells, solid dots get a halo in the page colour so they stand off the shading.
-            stroke: set ? set.color : halo && !approx ? halo : c,
-            sw: set ? 2.2 : approx ? 1.4 : halo ? 1.2 : 0.6,
-            so: off ? 0.12 : dim ? 0.35 : 1,
+            ...(spot && set ? { fill: set.color } : {}),
+            stroke: spot && set ? page : set ? set.color : halo && !approx ? halo : c,
+            sw: spot && set ? 2 : set ? 2.2 : approx ? 1.4 : halo ? 1.2 : 0.6,
+            so: off ? 0.12 : dim ? (spot ? 0.2 : 0.35) : 1,
             sort: off ? -1 : set ? 1 : 0,
           },
         };
       }),
     };
-  }, [located, sets, color, colorKeys, halo, focus]);
+  }, [located, sets, color, colorKeys, halo, page, spot, focus]);
 
   const boxes = useMemo((): FeatureCollection => {
     const features: Feature[] = [];
@@ -298,6 +302,42 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
     if (map) map.getCanvas().style.cursor = mode === 'select' ? 'crosshair' : '';
   }, [mode]);
 
+  /** Located Datasets of the shown selections, with the colour of the first selection holding each. */
+  const members = useMemo(() => {
+    const out: { d: Dataset; color: string }[] = [];
+    for (const d of located) {
+      const s = sets.find((x) => x.members.has(d.id));
+      if (s) out.push({ d, color: s.color });
+    }
+    return out;
+  }, [located, sets]);
+  // Pulsing rings for a small selection: HTML markers, so CSS animates them and they follow the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !spot) return;
+    const added = members.map(({ d, color: c }) => {
+      const el = document.createElement('div');
+      el.className = 'spot-marker';
+      el.style.setProperty('--r', '6.5px');
+      el.style.setProperty('--c', c);
+      return new maplibregl.Marker({ element: el }).setLngLat([d.lon!, d.lat!]).addTo(map);
+    });
+    return () => added.forEach((m) => m.remove());
+  }, [members, spot]);
+  const zoomToSelection = () => {
+    const map = mapRef.current;
+    if (!map || !members.length) return;
+    const lons = members.map((m) => m.d.lon!);
+    const lats = members.map((m) => m.d.lat!);
+    map.fitBounds(
+      [
+        [Math.min(...lons), Math.min(...lats)],
+        [Math.max(...lons), Math.max(...lats)],
+      ],
+      { padding: 48, maxZoom: 7, duration: 700 },
+    );
+  };
+
   return (
     <div ref={ref} className="relative select-none">
       <div className="relative overflow-hidden rounded-md border" style={{ height }} onMouseLeave={() => setTip(null)}>
@@ -313,6 +353,11 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
           <MapButton label="Whole world" onClick={() => mapRef.current?.fitBounds(WORLD)}>
             <Maximize className="size-4" />
           </MapButton>
+          {members.length > 0 && (
+            <MapButton label={`Zoom to the selected Datasets (${fmtCount(members.length)})`} onClick={zoomToSelection}>
+              <LocateFixed className="size-4" />
+            </MapButton>
+          )}
           <div className="my-0.5 border-t" />
           <MapButton label="Drag to move the map" active={mode === 'pan'} onClick={() => setMode('pan')}>
             <Hand className="size-4" />
@@ -333,12 +378,7 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {color && <ColorLegend color={color} keys={colorKeys} datasets={located} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
-          {sets.map((x) => (
-            <span key={x.selection.id} className="inline-flex items-center gap-1.5">
-              <span className="inline-block size-3 rounded-full border-[2.5px]" style={{ borderColor: x.color }} />
-              Selection {x.selection.id}
-            </span>
-          ))}
+          <SelectionKey swatch={spot ? 'dot' : 'ring'} />
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block size-2.5 rounded-full border-[1.5px] border-muted-foreground" />
             Approximate location

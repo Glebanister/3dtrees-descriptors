@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { ColorLegend, SelectionKey, spotlit, type Choice, type Mark } from '@/charts/common';
+import { ColorLegend, SelectionKey, spotlit, Steady, type Choice, type Mark } from '@/charts/common';
 import { Histogram, histValues, valueDomain } from '@/charts/histogram';
 import { Matrix } from '@/charts/matrix';
 import { OutlierTable } from '@/charts/outliers';
@@ -14,7 +14,8 @@ import { WorldMap } from '@/charts/world-map';
 import { WorldCompare } from '@/charts/world-compare';
 import { GapsTable, type GapRow } from '@/charts/gaps';
 import { Scatter } from '@/charts/scatter';
-import { Agreement, gapOf } from '@/charts/agreement';
+import { Agreement } from '@/charts/agreement';
+import { gapOf } from '@/lib/agreement';
 import { CoverageChart } from '@/charts/coverage';
 import { REACH_HELP, REACH_LABEL, REACHES, useNeighbours, type Reach } from '@/lib/coverage';
 import { jsd, ourShares, refVar, viewSources, worldShares, type Shares } from '@/lib/world';
@@ -108,78 +109,91 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
 
   return (
     <section ref={sectionRef} className="rounded-xl border bg-card p-5">
-      <div className="mb-3 flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className={cn('leading-tight font-semibold', full ? 'text-lg' : 'text-base')}>{title}</h3>
-            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{KIND_LABEL[spec.kind]}</span>
-            {example && !info.pristine && <span className="text-[11px] text-muted-foreground">from the example “{example.short}”</span>}
+      {/* Steady: the example's longer text gives way to the generated one as soon as a setting
+          changes; the header keeps its height so the chart stays where it was. */}
+      <Steady resetKey={`${viewKey}|${spec.kind}`} className="mb-3">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className={cn('leading-tight font-semibold', full ? 'text-lg' : 'text-base')}>{title}</h3>
+              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{KIND_LABEL[spec.kind]}</span>
+              {example && !info.pristine && <span className="text-[11px] text-muted-foreground">from the example “{example.short}”</span>}
+            </div>
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+              {info.howToRead}
+              <Popover>
+                <PopoverTrigger aria-label="How to read this chart, with an example" className="inline-flex shrink-0 rounded-full hover:text-foreground">
+                  <CircleHelp className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent className="w-96 text-sm leading-relaxed">{info.help}</PopoverContent>
+              </Popover>
+            </p>
+            {info.pristine && example?.try && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {example.try.map((t) => (
+                  <li key={t} className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground">
+                    Try: {t}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-            {info.howToRead}
-            <Popover>
-              <PopoverTrigger aria-label="How to read this chart, with an example" className="inline-flex shrink-0 rounded-full hover:text-foreground">
-                <CircleHelp className="size-4" />
-              </PopoverTrigger>
-              <PopoverContent className="w-96 text-sm leading-relaxed">{info.help}</PopoverContent>
-            </Popover>
-          </p>
-          {info.pristine && example?.try && (
-            <ul className="mt-2 flex flex-wrap gap-1.5">
-              {example.try.map((t) => (
-                <li key={t} className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground">
-                  Try: {t}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <IconButton label={open ? 'Hide settings' : 'Change settings'} active={open} onClick={() => setOpen(!open)}>
-            <SlidersHorizontal className="size-4" />
-          </IconButton>
-          {!full && (
-            <Link to={`/view/${encodeURIComponent(viewKey)}`} title="Open full view" aria-label="Open full view" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-              <Maximize2 className="size-4" />
-            </Link>
-          )}
-          {!mine && (
-            <IconButton
-              label={pinned ? 'Added to the dashboard' : 'Add to the dashboard'}
-              active={pinned}
-              onClick={() => {
-                pin(spec, example?.id);
-                setPinned(true);
-              }}
-            >
-              {pinned ? <Check className="size-4" /> : <Pin className="size-4" />}
+          <div className="flex shrink-0 items-center gap-0.5">
+            <IconButton label={open ? 'Hide settings' : 'Change settings'} active={open} onClick={() => setOpen(!open)}>
+              <SlidersHorizontal className="size-4" />
             </IconButton>
-          )}
-          <ShareButton viewKey={viewKey} />
-          <IconButton label="Continue in marimo with a coding agent" onClick={() => setMarimo(true)}>
-            <NotebookPen className="size-4" />
-          </IconButton>
-          {mine && (
-            <IconButton label="Remove from the dashboard" onClick={() => unpin(mine.key)}>
-              <X className="size-4" />
+            {!full && (
+              <Link to={`/view/${encodeURIComponent(viewKey)}`} title="Open full view" aria-label="Open full view" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                <Maximize2 className="size-4" />
+              </Link>
+            )}
+            {!mine && (
+              <IconButton
+                label={pinned ? 'Added to the dashboard' : 'Add to the dashboard'}
+                active={pinned}
+                onClick={() => {
+                  pin(spec, example?.id);
+                  setPinned(true);
+                }}
+              >
+                {pinned ? <Check className="size-4" /> : <Pin className="size-4" />}
+              </IconButton>
+            )}
+            <ShareButton viewKey={viewKey} />
+            <IconButton label="Continue in marimo with a coding agent" onClick={() => setMarimo(true)}>
+              <NotebookPen className="size-4" />
             </IconButton>
-          )}
+            {mine && (
+              <IconButton label="Remove from the dashboard" onClick={() => unpin(mine.key)}>
+                <X className="size-4" />
+              </IconButton>
+            )}
+          </div>
         </div>
-      </div>
+      </Steady>
       {pinned && (
         <p className="-mt-1 mb-3 text-xs text-muted-foreground">
           Added. <Link to="/dashboard" className="link">Open the dashboard</Link> to change it there without touching the example.
         </p>
       )}
       {open && (
-        <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg bg-muted/40 p-3">
-          <Controls spec={spec} descriptors={descriptors} onChange={(s) => setSpec(viewKey, s)} />
-          {info.edited && (
-            <button onClick={() => resetSpec(viewKey)} className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-              <RotateCcw className="size-3.5" /> Back to the example
-            </button>
-          )}
-        </div>
+        <Steady resetKey={spec.kind} className="mb-4">
+          <div className="flex flex-wrap items-end gap-3 rounded-lg bg-muted/40 p-3">
+            <Controls spec={spec} descriptors={descriptors} onChange={(s) => setSpec(viewKey, s)} />
+            {/* Always in place on an example, hidden until a setting changes: appearing would wrap the row and move the chart. */}
+            {viewKey.startsWith('p:') && example && (
+              <button
+                onClick={() => resetSpec(viewKey)}
+                disabled={!info.edited}
+                aria-hidden={!info.edited}
+                tabIndex={info.edited ? 0 : -1}
+                className={cn('ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground', !info.edited && 'invisible')}
+              >
+                <RotateCcw className="size-3.5" /> Back to the example
+              </button>
+            )}
+          </div>
+        </Steady>
       )}
       {body.chart}
       <CoverageLine coverage={body.coverage} perSet={body.perSet} />
@@ -790,12 +804,14 @@ function useViewBody(
       return {
         chart: (
           <>
-            <PairBar
-              pairs={scatterPairs(descriptors)}
-              x={spec.x}
-              y={spec.y}
-              onGo={(p) => onSpec({ ...spec, x: p.x, y: p.y, logX: p.logX, logY: p.logY, diagonal: p.diagonal })}
-            />
+            <Steady className="mb-2">
+              <PairBar
+                pairs={scatterPairs(descriptors)}
+                x={spec.x}
+                y={spec.y}
+                onGo={(p) => onSpec({ ...spec, x: p.x, y: p.y, logX: p.logX, logY: p.logY, diagonal: p.diagonal })}
+              />
+            </Steady>
             <Scatter
               datasets={all}
               sets={sets}
@@ -827,12 +843,14 @@ function useViewBody(
       return {
         chart: (
           <>
-            <PairBar
-              pairs={pairs}
-              x={spec.b}
-              y={spec.a}
-              onGo={(p) => onSpec({ ...spec, a: p.y, b: p.x, ratio: p.logX && p.logY })}
-            />
+            <Steady className="mb-2">
+              <PairBar
+                pairs={pairs}
+                x={spec.b}
+                y={spec.a}
+                onGo={(p) => onSpec({ ...spec, a: p.y, b: p.x, ratio: p.logX && p.logY })}
+              />
+            </Steady>
             <Agreement datasets={all} sets={sets} onChoose={onChoose} onHover={onHover} marks={marks} focus={focus} a={side(spec.a)} b={side(spec.b)} ratio={spec.ratio} color={spec.color ? getDim(spec.color) : null} height={full ? 460 : 320} />
           </>
         ),
@@ -1125,7 +1143,12 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
           </button>
           <DescriptorSelect label="B" value={spec.b} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, b: v })} />
           <DimSelect label="Colour" value={spec.color} allowNone="None" onChange={(color) => onChange({ ...spec, color })} />
-          <CheckField label="Ratio (A ÷ B), not difference" value={spec.ratio} onChange={(ratio) => onChange({ ...spec, ratio })} />
+          <Field label="Compare by">
+            <select className={selectCls} value={spec.ratio ? 'ratio' : 'difference'} onChange={(e) => onChange({ ...spec, ratio: e.target.value === 'ratio' })}>
+              <option value="ratio">Ratio, A ÷ B (counts, densities)</option>
+              <option value="difference">Difference, A − B (heights, shares)</option>
+            </select>
+          </Field>
         </>
       );
     }
@@ -1147,7 +1170,7 @@ function PairBar({ pairs, x, y, onGo }: { pairs: ScatterPair[]; x: string; y: st
   const step = (by: number) => go(pairs[at < 0 ? (by > 0 ? 0 : pairs.length - 1) : (at + by + pairs.length) % pairs.length]);
   const groups = [...new Set(pairs.map((p) => p.group))];
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>Pair</span>
       <span className="flex min-w-0 max-w-full items-center gap-1">
         <button type="button" title="Previous pair" aria-label="Previous pair" className={squareBtn} onClick={() => step(-1)}>

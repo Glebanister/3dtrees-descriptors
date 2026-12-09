@@ -19,6 +19,29 @@ export function useWidth<T extends HTMLElement>(): [RefObject<T>, number] {
   return [ref, width];
 }
 
+/**
+ * A block that never shrinks while `resetKey` stays the same: it keeps the tallest height its
+ * content has had. Put it around anything above a chart whose height follows the settings
+ * (titles, hints, legends, pickers), so changing a setting never moves the chart up or down
+ * and the two states can be compared in place.
+ */
+export function Steady({ resetKey, className, children }: { resetKey?: string; className?: string; children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [min, setMin] = useState(0);
+  useEffect(() => setMin(0), [resetKey]);
+  useEffect(() => {
+    if (!inner.current) return;
+    const ro = new ResizeObserver(([e]) => setMin((m) => Math.max(m, Math.ceil(e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height))));
+    ro.observe(inner.current);
+    return () => ro.disconnect();
+  }, [resetKey]);
+  return (
+    <div className={className} style={{ minHeight: min || undefined }}>
+      <div ref={inner}>{children}</div>
+    </div>
+  );
+}
+
 export interface TipState {
   x: number;
   y: number;

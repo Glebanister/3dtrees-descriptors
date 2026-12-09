@@ -2,6 +2,7 @@
 // rule, not a list of ids, so it means the same on a newer snapshot; only
 // hand-picked Datasets are stored as ids.
 
+import { gapOf, partOf, GAP_PARTS, type GapPart } from './agreement';
 import { getDim, inCategory, labelOf, type DimKey } from './dims';
 import { fmtValue } from './format';
 import { methodCombo, PLATFORM_LABEL } from './meaning';
@@ -21,7 +22,13 @@ export type Rule =
   | { type: 'range'; descriptor: string; ranges: Range[]; dim?: DimKey }
   /** lon/lat boxes: [west, south, east, north]. */
   | { type: 'box'; boxes: [number, number, number, number][] }
-  | { type: 'ids'; ids: number[] };
+  | { type: 'ids'; ids: number[] }
+  /**
+   * Parts of an Agreement chart: Datasets whose A ÷ B (`ratio`) or A − B falls below, inside or
+   * above [lo, hi], the 95% range of all Datasets frozen when picked (so a selection never moves
+   * its own bounds).
+   */
+  | { type: 'gap'; a: string; b: string; ratio: boolean; lo: number; hi: number; parts: GapPart[] };
 
 export type Range = [number, number] | [number, number, string];
 
@@ -82,6 +89,10 @@ export function matches(rule: Rule, d: Dataset): boolean {
     }
     case 'ids':
       return rule.ids.includes(d.id);
+    case 'gap': {
+      const g = gapOf(d, rule.a, rule.b, rule.ratio);
+      return g !== null && rule.parts.includes(partOf(g, rule.lo, rule.hi));
+    }
   }
 }
 
@@ -158,8 +169,23 @@ export function describe(rule: Rule, descriptors: DescriptorDef[]): string {
       return rule.boxes.length === 1 ? `Map area ${boxText(rule.boxes[0])}` : `${rule.boxes.length} map areas`;
     case 'ids':
       return rule.ids.length <= 3 ? `Picked: ${rule.ids.map((i) => `#${i}`).join(', ')}` : `${rule.ids.length} picked Datasets`;
+    case 'gap': {
+      const da = descriptors.find((x) => x.id === rule.a);
+      const db = descriptors.find((x) => x.id === rule.b);
+      return `${da?.label ?? rule.a} ${rule.ratio ? '÷' : '−'} ${db?.label ?? rule.b}: ${gapText(rule.parts, rule.lo, rule.hi, rule.ratio, da?.unit ?? '')}`;
+    }
   }
 }
+
+/** "below 0.48×", "0.48×–1.50×", "below 0.48× or above 1.50×": parts of a 95% range in words. */
+export function gapText(parts: GapPart[], lo: number, hi: number, ratio: boolean, unit: string): string {
+  const f = (v: number) => (ratio ? `${fmtValue(v)}×` : `${v > 0 ? '+' : ''}${fmtValue(v, unit)}`);
+  const words: Record<GapPart, string> = { below: `below ${f(lo)}`, within: `${f(lo)} to ${f(hi)}`, above: `above ${f(hi)}` };
+  if (GAP_PARTS.every((p) => parts.includes(p))) return 'any';
+  return GAP_PARTS.filter((p) => parts.includes(p)).map((p) => words[p]).join(' or ');
+}
+
+const sameGap = (a: Rule & { type: 'gap' }, b: Rule & { type: 'gap' }) => a.a === b.a && a.b === b.b && a.ratio === b.ratio && a.lo === b.lo && a.hi === b.hi;
 
 function shortLabel(dim: DimKey, v: string): string {
   if (dim === 'platform') return PLATFORM_LABEL[v]?.split(' ')[0] ?? v;
@@ -197,6 +223,8 @@ export function widen(old: Rule, pick: Rule): Rule {
       return old.type === 'box' ? { ...pick, boxes: [...old.boxes, ...pick.boxes] } : pick;
     case 'ids':
       return old.type === 'ids' ? { ...pick, ids: union(old.ids, pick.ids) } : pick;
+    case 'gap':
+      return old.type === 'gap' && sameGap(old, pick) ? { ...pick, parts: GAP_PARTS.filter((p) => old.parts.includes(p) || pick.parts.includes(p)) } : pick;
     default:
       return pick;
   }
@@ -252,6 +280,7 @@ function without(old: Rule, pick: Rule): Rule | null | undefined {
   if (old.type === 'cells' && pick.type === 'cells' && old.rows === pick.rows && old.cols === pick.cols)
     return done(rest(old.cells, pick.cells, (c) => c.join('|')), (cells) => ({ ...old, cells }));
   if (old.type === 'ids' && pick.type === 'ids') return done(rest(old.ids, pick.ids, String), (ids) => ({ ...old, ids }));
+  if (old.type === 'gap' && pick.type === 'gap' && sameGap(old, pick)) return done(rest(old.parts, pick.parts, String), (parts) => ({ ...old, parts }));
   if (old.type === 'range' && pick.type === 'range' && old.descriptor === pick.descriptor && sameDim(old, pick)) {
     // A click inside a picked range (of the same colour, for a coloured part) takes that whole range out.
     const inside = (r: Range) => pick.ranges.every(([lo, hi, cat]) => lo >= r[0] && hi <= r[1] && (r[2] === undefined || r[2] === cat));

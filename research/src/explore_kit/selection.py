@@ -58,6 +58,16 @@ def mask(df: pd.DataFrame, rule: dict) -> pd.Series:
         return m.fillna(False)
     if t == "ids":
         return df["id"].isin(rule["ids"])
+    if t == "gap":
+        # A part of an Agreement chart's range: A / B (ratio) or A - B below, inside or above
+        # [lo, hi]. A ratio needs both values above 0.
+        a, b = df[rule["a"]], df[rule["b"]]
+        if rule.get("ratio"):
+            g = (a / b).where((a > 0) & (b > 0))
+        else:
+            g = a - b
+        part = pd.Series("within", index=df.index).mask(g < rule["lo"], "below").mask(g > rule["hi"], "above")
+        return (g.notna() & part.isin(rule["parts"])).fillna(False)
     raise ValueError(f"unknown rule type {t!r}")
 
 

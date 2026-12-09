@@ -43,6 +43,10 @@ the internal explore site and the marimo research kit. Read this file first, the
   `cd site && npx tsc --noEmit -p .`.
 - Site and API run from `.claude/launch.json` (`explore-api` on :23310, `explore-site` on :23311).
   Check site changes in the browser before reporting them done.
+- Changing a View's settings must never move its chart up or down: wrap anything above a chart
+  whose height follows the settings in `Steady` (`site/src/charts/common.tsx`), and check the
+  chart's top stays put in the browser.
+- Never delete a snapshot, even one just built: open pages and links are pinned to snapshot ids.
 - Keep replies and docs short. For new designs, brainstorm ideas one at a time with the user
   before writing a full plan (skills `grilling`, `grill-with-docs`).
 

@@ -161,3 +161,17 @@ def test_notebook_records_its_server(monkeypatch):
     monkeypatch.setenv("EXPLORE_SERVER", "http://elsewhere:1")
     monkeypatch.setattr(data, "SERVER", "http://elsewhere:1")
     assert kit.use_server("http://10.9.7.15:23310") == "http://elsewhere:1"
+
+
+def test_gap_rule_matches_the_site(df):
+    """The Agreement chart's pick: parts of a range, as site/src/lib/selection.ts reads them."""
+    from explore_kit.selection import mask
+
+    a, b = "tree_count[segmentanytree]", "tree_count[forestmamba]"
+    base = {"type": "gap", "a": a, "b": b, "ratio": True, "lo": 0.8, "hi": 1.25}
+    has = (df[a] > 0) & (df[b] > 0)
+    r = df[a] / df[b]
+    assert mask(df, {**base, "parts": ["within"]}).sum() == (has & r.between(0.8, 1.25)).sum()
+    out = mask(df, {**base, "parts": ["below", "above"]})
+    assert out.sum() == (has & ((r < 0.8) | (r > 1.25))).sum()
+    assert not (out & mask(df, {**base, "parts": ["within"]})).any()

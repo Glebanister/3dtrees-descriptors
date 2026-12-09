@@ -5,7 +5,7 @@ import { fmtCompact, fmtValue, plural } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, Pulse, SelectionKey, SetCounts, spotlit, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, Pulse, SelectionKey, SetCounts, spotlit, Steady, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
   x: { id: string; label: string; unit: string };
@@ -137,6 +137,8 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
   const picked = new Map<number, string>();
   for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
   const lit = litCategories(focus, color?.key);
+  // A part of an Agreement range in focus (its entry hovered, or its list open): light its points.
+  const gapLit = focus?.type === 'gap' ? focus : null;
   const inSet = (d: Dataset) => sets.filter((s) => s.members.has(d.id));
   const anySelection = useExplore().evaluated.some((e) => e.members.size > 0);
   // A small selection: bigger solid dots on top, each with a pulsing ring.
@@ -165,10 +167,12 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
   return (
     <div ref={ref} className="relative select-none" onMouseLeave={() => setTip(null)}>
       {(color || anySelection) && (
-        <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {color && <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
-          <SelectionKey dots={spot} />
-        </div>
+        <Steady className="mb-2">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {color && <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
+            <SelectionKey dots={spot} />
+          </div>
+        </Steady>
       )}
       {width > 0 && (
         <svg
@@ -277,7 +281,7 @@ export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, 
                   fill={small ? small.color : own.length ? own[0].color : fill(d)}
                   stroke={big ? 'var(--background)' : undefined}
                   strokeWidth={big ? 1.5 : undefined}
-                  opacity={big ? 1 : litOpacity(lit, color?.of(d)[0], sets.length && !own.length ? (spot.size ? 0.25 : 0.35) : 0.85)}
+                  opacity={big ? 1 : gapLit ? (matches(gapLit, d) ? 1 : 0.12) : litOpacity(lit, color?.of(d)[0], sets.length && !own.length ? (spot.size ? 0.25 : 0.35) : 0.85)}
                   className="cursor-pointer"
                   onClick={(e) => onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], d.title ?? `Dataset ${d.id}`, e))}
                   onMouseLeave={() => setTip(null)}

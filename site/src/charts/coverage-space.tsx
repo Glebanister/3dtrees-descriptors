@@ -303,15 +303,16 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
     const picked = new Map<number, string>();
     for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
     const out = pts.map((d) => {
-      const own = sets.find((s) => s.members.has(d.id));
+      const small = sets.find((s) => spot.has(s.selection.id) && s.members.has(d.id));
+      const own = small ?? sets.find((s) => s.members.has(d.id));
       const k = color?.of(d)[0];
       const fill = own ? own.color : !color ? 'var(--base-mark)' : k === undefined ? '#cbd5e1' : colorOf(color, k, colorKeys.indexOf(k));
       const faded = sets.length > 0 && !own;
-      const alpha = spot && own ? 1 : litOpacity(lit, k, faded ? (spot ? 0.2 : 0.3) : 0.95);
-      return { d, fill, own: !!own, faded: lit ? !(k !== undefined && lit.has(k)) : faded, alpha, ring: picked.get(d.id), pulse: spot && own ? own.color : undefined };
+      const alpha = small ? 1 : litOpacity(lit, k, faded ? (spot.size ? 0.2 : 0.3) : 0.95);
+      return { d, fill, own: !!own, faded: lit ? !(k !== undefined && lit.has(k)) : faded, alpha, ring: picked.get(d.id), pulse: small?.color };
     });
     // Faded first, then the rest, then selection members on top.
-    const rank = (s: (typeof out)[number]) => (s.faded ? 0 : 1) + (s.own ? 1 : 0);
+    const rank = (s: (typeof out)[number]) => (s.faded ? 0 : 1) + (s.own ? 1 : 0) + (s.pulse ? 1 : 0);
     return out.sort((a, b) => rank(a) - rank(b));
   }, [pts, sets, marks, color, colorKeys, focus, spot]);
   const r0 = Math.min(5, 2.8 * Math.max(1, Math.sqrt(zoom) * 0.7));
@@ -520,7 +521,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       {(color || anySelection) && (
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {color && <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
-          <SelectionKey />
+          <SelectionKey dots={spot} />
         </div>
       )}
       <div className={cn('flex gap-4', !side && 'flex-col')}>
@@ -578,7 +579,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
                   </text>
                 );
               })}
-              {spot &&
+              {spot.size > 0 &&
                 dotStyle.map((st, i) =>
                   st.pulse && dotXY[i][0] >= 0 && dotXY[i][1] >= 0 && dotXY[i][0] <= cw && dotXY[i][1] <= height ? (
                     <Pulse key={st.d.id} cx={dotXY[i][0]} cy={dotXY[i][1]} r={Math.max(6, r0 * 1.3)} color={st.pulse} />

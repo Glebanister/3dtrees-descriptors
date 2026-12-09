@@ -503,7 +503,7 @@ function useViewBody(
       return {
         chart: (
           <>
-            <DimLegend dim={spec.color} datasets={drawn} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
+            <DimLegend bars dim={spec.color} datasets={drawn} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
             <div className="mt-2">
               <StackedBars datasets={drawn} sets={sets} onChoose={onChoose} marks={marks} focus={focus} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
             </div>
@@ -829,6 +829,7 @@ function noWorld(total: number, none: boolean): { chart: ReactNode; coverage: Co
 
 /** The colour legend of Bars and Histograms (the shared one), with the selections drawn on top. */
 function DimLegend({
+  bars,
   dim,
   datasets,
   marks,
@@ -836,6 +837,8 @@ function DimLegend({
   onChoose,
   onHover,
 }: {
+  /** Bars draw selections as bars: no dots in the legend. */
+  bars?: boolean;
   dim: DimKey | null;
   datasets: Dataset[];
   marks: Mark[];
@@ -854,7 +857,7 @@ function DimLegend({
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {d && <ColorLegend color={d} keys={keys} datasets={datasets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} shape="square" />}
-      <SelectionKey swatch={dots ? 'dot' : 'line'} />
+      <SelectionKey swatch="line" dots={bars ? undefined : dots} />
     </div>
   );
 }

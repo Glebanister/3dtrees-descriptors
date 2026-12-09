@@ -73,7 +73,9 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
     return {
       type: 'FeatureCollection',
       features: located.map((d) => {
-        const set = sets.find((x) => x.members.has(d.id));
+        // A small selection wins: its Datasets are drawn as large solid dots.
+        const small = sets.find((x) => spot.has(x.selection.id) && x.members.has(d.id));
+        const set = small ?? sets.find((x) => x.members.has(d.id));
         const k = color?.of(d)[0];
         // A hovered legend entry: the other colours step back.
         const off = !!lit && !(k !== undefined && lit.has(k));
@@ -87,14 +89,14 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
           properties: {
             id: d.id,
             fill: c,
-            fo: spot && set ? 1 : approx ? 0 : off ? 0.08 : dim ? (spot ? 0.18 : 0.25) : 0.9,
-            r: set ? (spot ? 6.5 : 4.6) : 3.6,
+            fo: small ? 1 : approx ? 0 : off ? 0.08 : dim ? (spot.size ? 0.18 : 0.25) : 0.9,
+            r: small ? 6.5 : set ? 4.6 : 3.6,
             // Over coverage cells, solid dots get a halo in the page colour so they stand off the shading.
-            ...(spot && set ? { fill: set.color } : {}),
-            stroke: spot && set ? page : set ? set.color : halo && !approx ? halo : c,
-            sw: spot && set ? 2 : set ? 2.2 : approx ? 1.4 : halo ? 1.2 : 0.6,
-            so: off ? 0.12 : dim ? (spot ? 0.2 : 0.35) : 1,
-            sort: off ? -1 : set ? 1 : 0,
+            ...(small ? { fill: small.color } : {}),
+            stroke: small ? page : set ? set.color : halo && !approx ? halo : c,
+            sw: small ? 2 : set ? 2.2 : approx ? 1.4 : halo ? 1.2 : 0.6,
+            so: off ? 0.12 : dim ? (spot.size ? 0.2 : 0.35) : 1,
+            sort: off ? -1 : small ? 2 : set ? 1 : 0,
           },
         };
       }),
@@ -304,18 +306,19 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
 
   /** Located Datasets of the shown selections, with the colour of the first selection holding each. */
   const members = useMemo(() => {
-    const out: { d: Dataset; color: string }[] = [];
+    const out: { d: Dataset; color: string; small: boolean }[] = [];
     for (const d of located) {
-      const s = sets.find((x) => x.members.has(d.id));
-      if (s) out.push({ d, color: s.color });
+      const small = sets.find((x) => spot.has(x.selection.id) && x.members.has(d.id));
+      const s = small ?? sets.find((x) => x.members.has(d.id));
+      if (s) out.push({ d, color: s.color, small: !!small });
     }
     return out;
-  }, [located, sets]);
+  }, [located, sets, spot]);
   // Pulsing rings for a small selection: HTML markers, so CSS animates them and they follow the map.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !spot) return;
-    const added = members.map(({ d, color: c }) => {
+    if (!map || !spot.size) return;
+    const added = members.filter((m) => m.small).map(({ d, color: c }) => {
       const el = document.createElement('div');
       el.className = 'spot-marker';
       el.style.setProperty('--r', '6.5px');
@@ -378,7 +381,7 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {color && <ColorLegend color={color} keys={colorKeys} datasets={located} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
-          <SelectionKey swatch={spot ? 'dot' : 'ring'} />
+          <SelectionKey swatch="ring" dots={spot} />
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block size-2.5 rounded-full border-[1.5px] border-muted-foreground" />
             Approximate location

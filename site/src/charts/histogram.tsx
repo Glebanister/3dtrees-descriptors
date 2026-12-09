@@ -331,32 +331,40 @@ export function Histogram({
               );
             })];
           })}
-          {spot &&
+          {spot.size > 0 &&
             // A small selection: each of its Datasets is a dot, stacked in its bin from the axis up.
             layout.flatMap((c, i) => {
               const x0 = x(c.lo);
               const x1 = x(c.hi);
-              const per = sets.map((s) => c.items.filter((it) => s.members.has(it.id)));
+              const small = sets.filter((s) => spot.has(s.selection.id));
+              const per = small.map((s) => c.items.filter((it) => s.members.has(it.id)));
               const cols = per.filter((p) => p.length).length;
+              // Each selection gets a slot of the bin; its dots fill the slot row by row from the
+              // axis up, shrinking only when there are too many to fit at full size.
+              const slot = Math.max(6, (x1 - x0 - 2) / Math.max(1, cols));
+              const room = height - m.b - m.t - 4;
               let col = 0;
               return per.flatMap((ds, si) => {
                 if (!ds.length) return [];
-                const s = sets[si];
-                const cx = (x0 + x1) / 2 + (col++ - (cols - 1) / 2) * Math.min(9, (x1 - x0) / Math.max(1, cols));
-                const room = height - m.b - m.t - 10;
-                const gap = Math.min(9, room / ds.length);
+                const s = small[si];
+                const center = (x0 + x1) / 2 + (col++ - (cols - 1) / 2) * slot;
+                let step = 9;
+                if (Math.floor(slot / step) * Math.floor(room / step) < ds.length) step = Math.max(3, Math.sqrt((slot * room) / ds.length));
+                const across = Math.max(1, Math.min(ds.length, Math.floor(slot / step)));
+                const r = Math.max(1.5, step / 2 - 0.5);
                 return ds.map((d, j) => {
-                  const cy = height - m.b - 6 - j * gap;
+                  const cx = center + ((j % across) - (across - 1) / 2) * step;
+                  const cy = height - m.b - r - 1.5 - Math.floor(j / across) * step;
                   return (
                     <g key={`${i}-${s.selection.id}-${d.id}`} pointerEvents="none">
-                      <Pulse cx={cx} cy={cy} r={4} color={s.color} />
-                      <circle cx={cx} cy={cy} r={4} fill={s.color} stroke="var(--background)" strokeWidth={1.5} />
+                      <Pulse cx={cx} cy={cy} r={r} color={s.color} />
+                      <circle cx={cx} cy={cy} r={r} fill={s.color} stroke="var(--background)" strokeWidth={r > 3 ? 1.5 : 1} />
                     </g>
                   );
                 });
               });
             })}
-          {!spot && sets.map((s) => {
+          {sets.filter((s) => !spot.has(s.selection.id)).map((s) => {
             // The selection's own histogram, as a stepped outline.
             let d = '';
             layout.forEach((c, i) => {

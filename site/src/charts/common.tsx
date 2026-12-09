@@ -177,13 +177,17 @@ export function SetCounts({ sets, items, fmt = String }: { sets: Evaluated[]; it
  */
 export const SPOTLIGHT_MAX = 40;
 
-/** Is any shown selection small in this chart (counting only the Datasets the chart draws)? */
-export function spotlit(sets: Evaluated[], drawn: { id: number }[]): boolean {
-  if (!sets.length) return false;
+/** The shown selections that are small in this chart, each judged on its own (counting only the Datasets the chart draws). */
+export function spotlit(sets: Evaluated[], drawn: { id: number }[]): Set<SelectionId> {
+  const out = new Set<SelectionId>();
+  if (!sets.length) return out;
   const ids = new Set(drawn.map((d) => d.id));
-  let n = 0;
-  for (const s of sets) for (const id of s.members) if (ids.has(id) && ++n > SPOTLIGHT_MAX) return false;
-  return n > 0;
+  for (const s of sets) {
+    let n = 0;
+    for (const id of s.members) if (ids.has(id) && ++n > SPOTLIGHT_MAX) break;
+    if (n > 0 && n <= SPOTLIGHT_MAX) out.add(s.selection.id);
+  }
+  return out;
 }
 
 /** A ring that grows out of a mark and fades, again and again (still for reduced motion). */
@@ -195,7 +199,7 @@ export function Pulse({ cx, cy, r, color }: { cx: number; cy: number; r: number;
  * Every selection in a chart's legend, paused ones too (dimmed), so pausing one never moves the
  * chart. Each entry is a switch: click to hide the selection from all charts, or bring it back.
  */
-export function SelectionKey({ swatch = 'dot' }: { swatch?: 'dot' | 'ring' | 'line' }) {
+export function SelectionKey({ swatch: base = 'dot', dots }: { swatch?: 'dot' | 'ring' | 'line'; dots?: Set<SelectionId> }) {
   const { evaluated, updateSelection } = useExplore();
   const list = evaluated.filter((e) => e.members.size > 0);
   return (
@@ -203,6 +207,8 @@ export function SelectionKey({ swatch = 'dot' }: { swatch?: 'dot' | 'ring' | 'li
       {list.map((e) => {
         const off = !!e.selection.paused;
         const id = e.selection.id;
+        // A spotlit selection is drawn as solid dots, whatever the chart's usual mark.
+        const swatch = dots?.has(id) ? 'dot' : base;
         return (
           <button
             key={id}

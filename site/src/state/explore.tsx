@@ -11,11 +11,15 @@ import {
   newSelection,
   SELECTION_IDS,
   toggle,
+  widen,
   type Evaluated,
   type Rule,
   type Selection,
   type SelectionId,
 } from '@/lib/selection';
+
+/** The step a pasted list of ids lives in. */
+const PASTE_VIEW = 'paste';
 
 /** A View on your own dashboard. */
 export interface MyView {
@@ -80,6 +84,8 @@ interface ExploreContext {
   /** This browser's last session, when the page opened without one in its address. */
   lastSession: ViewState | null;
   addSelection: () => void;
+  /** Adds a list of Dataset ids to a selection (or a new one), as one "Pasted ids" step. */
+  addIds: (target: SelectionId | 'new', ids: number[]) => void;
   setActive: (id: SelectionId) => void;
   updateSelection: (id: SelectionId, fn: (s: Selection) => Selection) => void;
   removeSelection: (id: SelectionId) => void;
@@ -305,6 +311,26 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
       update((s) => {
         const free = SELECTION_IDS.find((id) => !s.selections.some((x) => x.id === id));
         return free ? { ...s, selections: [...s.selections, newSelection(free)], active: free } : s;
+      }),
+    addIds: (target, ids) =>
+      update((s) => {
+        if (!ids.length) return s;
+        let selections = s.selections;
+        let id = target === 'new' ? undefined : selections.find((x) => x.id === target)?.id;
+        if (!id) {
+          id = SELECTION_IDS.find((x) => !selections.some((y) => y.id === x));
+          if (!id) return s;
+          selections = [...selections, newSelection(id)];
+        }
+        const rule: Rule = { type: 'ids', ids };
+        selections = selections.map((sel) => {
+          if (sel.id !== id) return sel;
+          // Pasting again adds to the pasted step; it never takes Datasets out, as a second ⌘-click would.
+          const old = sel.steps.find((st) => st.view === PASTE_VIEW);
+          if (old) return { ...sel, paused: false, steps: sel.steps.map((st) => (st === old ? { ...st, rule: widen(old.rule, rule), paused: false } : st)) };
+          return { ...sel, paused: false, steps: [...sel.steps, { id: `s${Date.now().toString(36)}`, rule, view: PASTE_VIEW, source: 'Pasted ids' }] };
+        });
+        return { ...s, selections, active: id };
       }),
     setActive: (id) => update((s) => ({ ...s, active: id })),
     updateSelection: (id, fn) => update((s) => ({ ...s, selections: s.selections.map((x) => (x.id === id ? fn(x) : x)) })),

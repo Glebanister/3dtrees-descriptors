@@ -267,3 +267,12 @@ function without(old: Rule, pick: Rule): Rule | null | undefined {
   }
   return undefined;
 }
+
+/**
+ * Dataset ids in pasted text: any separators (commas, spaces, lines, a spreadsheet column),
+ * and 3dtrees.earth links such as …/datasets/123. Order kept, repeats dropped.
+ */
+export function parseIds(text: string): number[] {
+  const ids = (text.replace(/3dtrees/gi, '').match(/\d+/g) ?? []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+  return [...new Set(ids)];
+}

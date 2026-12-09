@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Check, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, Keyboard, LayoutDashboard, List, Moon, Plus, Redo2, Share2, Sun, Trees, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardPaste, ChevronRight, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, Keyboard, LayoutDashboard, List, Moon, Plus, Redo2, Share2, Sun, Trees, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useSnapshotList } from '@/lib/data';
@@ -11,7 +11,10 @@ import { KIND_ICON } from '@/pages/mine';
 import {
   describe,
   isEmptyFilter,
+  parseIds,
+  SELECTION_COLOR,
   SELECTION_IDS,
+  type SelectionId,
   type Evaluated,
   type LocationFilter,
   type MethodFilter,
@@ -337,15 +340,106 @@ function SelectionsBody() {
       {evaluated.map((e) => (
         <SelectionCard key={e.selection.id} ev={e} />
       ))}
-      {free > 0 && (
-        <button
-          onClick={addSelection}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <Plus className="size-4" /> New selection {SELECTION_IDS.find((id) => !evaluated.some((e) => e.selection.id === id))}
-        </button>
-      )}
+      <div className="flex gap-2">
+        {free > 0 && (
+          <button
+            onClick={addSelection}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Plus className="size-4" /> New selection {SELECTION_IDS.find((id) => !evaluated.some((e) => e.selection.id === id))}
+          </button>
+        )}
+        <PasteIds />
+      </div>
     </div>
+  );
+}
+
+/** Paste a list of Dataset ids (any format) into a selection. */
+function PasteIds() {
+  const { state, evaluated, byId, addIds } = useExplore();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const taken = evaluated.map((e) => e.selection.id);
+  const free = SELECTION_IDS.find((id) => !taken.includes(id));
+  const [target, setTarget] = useState<SelectionId | 'new'>('new');
+  const ids = parseIds(text);
+  const missing = ids.filter((id) => !byId.has(id));
+  const found = ids.length - missing.length;
+  const into = target === 'new' ? free : target;
+
+  const onOpen = (o: boolean) => {
+    setOpen(o);
+    if (o) setTarget(state?.active && taken.includes(state.active) ? state.active : free ? 'new' : taken[0]);
+  };
+  const add = () => {
+    addIds(target, ids.filter((id) => byId.has(id)));
+    setText('');
+    setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={onOpen}>
+      <PopoverTrigger asChild>
+        <button
+          title="Add Datasets by id"
+          className={cn(
+            'flex items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground',
+            !free && 'flex-1',
+          )}
+        >
+          <ClipboardPaste className="size-4" /> Paste ids
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 space-y-2 text-sm">
+        <div className="font-medium">Add Datasets by id</div>
+        <textarea
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && found && into && add()}
+          placeholder={'123, 456, 789\nor one per line, a spreadsheet column, or 3dtrees.earth links'}
+          className="h-28 w-full resize-y rounded-md border bg-background p-2 font-mono text-xs outline-none focus:ring-1 focus:ring-ring"
+        />
+        {ids.length > 0 && (
+          <div className="text-xs text-muted-foreground">
+            {fmtCount(found)} of {fmtCount(ids.length)} ids found in this snapshot
+            {missing.length > 0 && (
+              <div className="mt-0.5 break-words text-amber-700 dark:text-amber-400" title={missing.map((i) => `#${i}`).join(', ')}>
+                Not found: {missing.slice(0, 12).map((i) => `#${i}`).join(', ')}
+                {missing.length > 12 && ` and ${missing.length - 12} more`}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">Into</span>
+          {taken.map((id) => (
+            <TargetChip key={id} id={id} on={target === id} onClick={() => setTarget(id)} />
+          ))}
+          {free && <TargetChip id={free} label={`new ${free}`} on={target === 'new'} onClick={() => setTarget('new')} />}
+          <Button size="sm" className="ml-auto" disabled={!found || !into} onClick={add}>
+            Add {found ? fmtCount(found) : ''}
+          </Button>
+        </div>
+        {target !== 'new' &&
+          evaluated.find((e) => e.selection.id === target)?.selection.steps.some((st) => !st.paused && st.view !== 'paste' && !isEmptyFilter(st.rule)) && (
+          <p className="text-[11px] leading-snug text-muted-foreground">Its other steps still apply: only pasted Datasets that pass them stay in {target}.</p>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function TargetChip({ id, label, on, onClick }: { id: SelectionId; label?: string; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn('rounded border px-1.5 py-0.5 font-medium', on ? 'text-white' : 'text-muted-foreground hover:text-foreground')}
+      style={on ? { background: SELECTION_COLOR[id], borderColor: SELECTION_COLOR[id] } : undefined}
+    >
+      {label ?? id}
+    </button>
   );
 }
 

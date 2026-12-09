@@ -116,3 +116,42 @@ def test_notebook_runs(tmp_path):
     nb.write_text(render(view, None))
     r = subprocess.run([sys.executable, str(nb)], capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-2000:]
+
+
+# Keys with colons (ref:, bin:) and descriptor ids with brackets must reach Altair as plain
+# field names (3DT-3526).
+ODD_KEYS = [
+    {"kind": "scatter", "x": "tree_count[forestmamba]", "y": "tree_count[segmentanytree]", "color": "ref:alphaearth_type", "diagonal": True},
+    {"kind": "bars", "rows": "ref:biome", "color": "bin:point_count"},
+    {"kind": "histogram", "descriptor": "tree_count[forestmamba]", "color": "ref:biome", "facet": "bin:point_count", "log": True},
+    {"kind": "map", "color": "ref:biome"},
+    {"kind": "matrix", "rows": "ref:biome", "cols": "bin:point_count"},
+]
+
+
+@pytest.mark.parametrize("spec", ODD_KEYS, ids=lambda s: s["kind"])
+def test_chart_takes_ref_and_bin_keys(df, spec):
+    keys = [v for v in spec.values() if isinstance(v, str) and v.startswith("ref:")]
+    if any(k.replace("ref:", "ref_") not in df for k in keys):
+        pytest.skip("this snapshot has no world references")
+    d = kit.chart(df, spec, kit.descriptors()).to_dict()
+    fields = re.findall(r"'field': '([^']+)'", str(d))
+    assert fields and not any(re.search(r"[:\[\]]", f) for f in fields)
+
+
+def test_notebook_records_its_server(monkeypatch):
+    """A notebook from a geos link reads its snapshot from geos, with no local API (3DT-3525)."""
+    from explore_kit import data
+    from explore_kit.links import View
+    from explore_kit.notebook import render
+
+    link = "http://10.9.7.15:23310/v/e5967c90"
+    assert kit.server_of(link) == "http://10.9.7.15:23310"
+    src = render(View(id="e5967c90", snapshot="s", spec=SPECS[0]), link)
+    assert 'kit.use_server("http://10.9.7.15:23310")' in src
+    monkeypatch.delenv("EXPLORE_SERVER", raising=False)
+    monkeypatch.setattr(data, "SERVER", "http://localhost:23310")
+    assert kit.use_server("http://10.9.7.15:23310") == "http://10.9.7.15:23310"
+    monkeypatch.setenv("EXPLORE_SERVER", "http://elsewhere:1")
+    monkeypatch.setattr(data, "SERVER", "http://elsewhere:1")
+    assert kit.use_server("http://10.9.7.15:23310") == "http://elsewhere:1"

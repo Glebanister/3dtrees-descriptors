@@ -16,10 +16,11 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
-from .links import from_link
+from .links import from_link, server_of
 from .notebook import render, slug
 
 REPO = "git@github.com:Glebanister/3dtrees-descriptors.git"
@@ -57,6 +58,23 @@ def has_plugin() -> bool:
         return PLUGIN in json.loads(f.read_text()).get("plugins", {})
     except (OSError, ValueError):
         return False
+
+
+def notebook_id(base: str, token: str, path: Path, wait: float = 60) -> str | None:
+    """The marimo notebook id of `path`, once the browser has opened it. marimo has no
+    session before a browser connects, so `marimo pair list` run too early finds nothing."""
+    req = urllib.request.Request(f"{base}/api/sessions", headers={"Authorization": f"Bearer {token}"})
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                for s in json.load(r).values():
+                    if Path(s.get("path") or s.get("filename") or "").resolve() == path.resolve():
+                        return s.get("notebook_id")
+        except (OSError, ValueError):
+            pass
+        time.sleep(1)
+    return None
 
 
 def main() -> int:
@@ -100,10 +118,15 @@ def main() -> int:
     log = open(logfile, "w")
     # The repo's own environment, not a sandbox built from the notebook's header: the kit
     # is installed from src/ there, so a fix to it reaches the notebook.
+    # The notebook reads its snapshot from the server the link came from, so a link from
+    # the geos site works without local data or a local API.
+    env = dict(os.environ)
+    if server_of(args.link):
+        env.setdefault("EXPLORE_SERVER", server_of(args.link))
     marimo = subprocess.Popen(
         ["uv", "run", "marimo", "edit", "--no-sandbox", "--headless", "--watch",
          "--port", str(port), str(rel)],
-        cwd=research, stdout=log, stderr=subprocess.STDOUT,
+        cwd=research, stdout=log, stderr=subprocess.STDOUT, env=env,
     )
     # marimo makes its own access token (which `marimo pair` also finds) and logs the address.
     url = None
@@ -119,6 +142,10 @@ def main() -> int:
         sys.exit(f"marimo did not report its address; see {logfile}")
     webbrowser.open(url)
     print(f"\n  The notebook is open in your browser: \033[1m{url}\033[0m\n", flush=True)
+    base, token = url.split("?")[0].rstrip("/"), url.split("access_token=")[1].split("&")[0]
+    tokenfile = notebooks / ".marimo.token"
+    tokenfile.write_text(token)
+    tokenfile.chmod(0o600)
 
     if args.no_agent:
         say("Press Ctrl-C to stop marimo")
@@ -133,9 +160,19 @@ def main() -> int:
         subprocess.run(["claude", "plugin", "marketplace", "add", "marimo-team/marimo-pair"], check=False)
         subprocess.run(["claude", "plugin", "install", PLUGIN], check=True)
 
+    nid = notebook_id(base, token, nb)
+    if nid is None:
+        say("The browser has not opened the notebook yet; the agent will look it up with `marimo pair list`")
+    target = (
+        f"Its notebook id is {nid}: pass `--notebook {nid} --url {base} --token-file {tokenfile.relative_to(research)}` "
+        "to every `uv run marimo pair` command (no need for `marimo pair list`)."
+        if nid else
+        f"Find it with `uv run marimo pair list --url {base} --token-file {tokenfile.relative_to(research)}`; "
+        "it is listed only once the browser tab has connected, so retry if the list is empty."
+    )
     prompt = (
         f"/marimo-pair Pair with me on the notebook {rel}, open in my browser at {url} "
-        f"(run marimo commands with `uv run`). It continues the explore View \"{view.title or view.id}\". "
+        f"(run marimo commands with `uv run`). {target} It continues the explore View \"{view.title or view.id}\". "
         "Read AGENTS.md. Run the cells if they are stale, then tell me in a few lines what the notebook shows "
         "and suggest two or three questions to ask next. Do not add or edit cells or files until I ask a question."
     )

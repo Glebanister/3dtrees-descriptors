@@ -39,14 +39,19 @@ class View:
     state: dict = field(default_factory=dict)
 
 
+def server_of(link: str | None) -> str | None:
+    """The origin of a site link (http://10.9.7.15:23310 for …/v/<id>), which serves its API."""
+    m = re.match(r"(https?://[^/?#]+)", link or "")
+    return m.group(1) if m else None
+
+
 def from_link(link: str, server: str | None = None) -> View:
     """Load a link copied on the site (…/v/<id>) or a bare id."""
     m = re.search(r"/v/([0-9a-f]+)", link)
     vid = m.group(1) if m else link.strip()
     if server is None:
         server = os.environ.get("EXPLORE_SERVER")
-        if not server and m:
-            server = link[: m.start()]
+        server = server or server_of(link)
         server = server or "http://localhost:23310"
     with urllib.request.urlopen(f"{server}/api/views/{vid}", timeout=30) as r:
         state = json.load(r)

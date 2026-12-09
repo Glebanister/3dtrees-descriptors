@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from .links import View
+from .links import View, server_of
 
 REPO = "git+ssh://git@github.com/Glebanister/3dtrees-descriptors.git@explore-site-stage-1#subdirectory=research"
 
@@ -22,6 +22,7 @@ def _py(v) -> str:
 def render(view: View, link: str | None = None) -> str:
     title = view.title or "A View from the explore site"
     sels = [s for s in view.selections if not s.get("paused")]
+    server = server_of(link)
     sel_text = ", ".join(s["id"] for s in sels) if sels else "none yet"
     return f'''# /// script
 # requires-python = ">=3.11"
@@ -66,7 +67,9 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(kit):
     # The View and the selections, exactly as on the site. Rules, not ids: they still
-    # hold on a newer snapshot.
+    # hold on a newer snapshot. The snapshot is read from the server the link came from,
+    # unless the repo has it in data/ (or $EXPLORE_SERVER points elsewhere).
+    kit.use_server({_py(server)})
     SNAPSHOT = {_py(view.snapshot)}
     SPEC = {_py(view.spec).replace(chr(10), chr(10) + "    ")}
     SELECTIONS = {_py(view.selections).replace(chr(10), chr(10) + "    ")}

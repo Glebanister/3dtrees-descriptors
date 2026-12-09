@@ -21,6 +21,19 @@ from .selection import COLORS
 LAND = "https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json"
 
 
+def _f(key: str) -> str:
+    """A safe Altair field name for a column: Altair reads `ref:biome` as field `ref`, type
+    `biome`, and Vega-Lite reads `tree_count[forestmamba]` as nested access."""
+    return re.sub(r"\W", "_", key)
+
+
+def _safe(t: pd.DataFrame) -> pd.DataFrame:
+    """t with every column renamed by _f, ready to encode. A renamed category column wins over
+    a column already of that name (`ref:biome` over the snapshot's `ref_biome`)."""
+    renamed = {c: _f(c) for c in t.columns if _f(c) != c}
+    return t.drop(columns=[c for c in renamed.values() if c in t.columns]).rename(columns=renamed)
+
+
 def _sel_scale(df):
     import altair as alt
 
@@ -45,7 +58,7 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
     def colour(dim):
         if sel is not None:
             return alt.Color("selection:N", scale=sel, title="Selection")
-        return alt.Color(f"{dim}:N", title=label(dim)) if dim else alt.value("#4c78a8")
+        return alt.Color(f"{_f(dim)}:N", title=label(dim)) if dim else alt.value("#4c78a8")
 
     measure = "bbox_area_ha" if spec.get("measure") == "area" else None
 
@@ -53,7 +66,7 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
         r, c = spec["rows"], spec["cols"]
         t = categories(df, r).merge(categories(df, c), on="id").merge(df[["id", "bbox_area_ha"]], on="id")
         t = t.groupby([r, c]).agg(value=("bbox_area_ha", "sum") if measure else ("id", "count")).reset_index()
-        base = alt.Chart(t).encode(y=alt.Y(f"{r}:N", title=label(r)), x=alt.X(f"{c}:N", title=label(c)))
+        base = alt.Chart(_safe(t)).encode(y=alt.Y(f"{_f(r)}:N", title=label(r)), x=alt.X(f"{_f(c)}:N", title=label(c)))
         return base.mark_rect().encode(color="value:Q") + base.mark_text().encode(text=alt.Text("value:Q", format=",.0f"))
 
     if kind == "bars":
@@ -67,7 +80,7 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
         if spec.get("color") and sel is None:
             t = _with(t, df, spec["color"])
         x = alt.X("sum(bbox_area_ha):Q" if measure else "count():Q", stack="normalize" if spec.get("normalize") else True)
-        return alt.Chart(t).mark_bar().encode(y=alt.Y(f"{r}:N", sort="-x", title=label(r)), x=x, color=colour(spec.get("color")))
+        return alt.Chart(_safe(t)).mark_bar().encode(y=alt.Y(f"{_f(r)}:N", sort="-x", title=label(r)), x=x, color=colour(spec.get("color")))
 
     if kind == "histogram":
         d = spec["descriptor"]
@@ -83,12 +96,12 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
         title = f"{'log10 ' if spec.get('log') else ''}{name}{unit}"
         if spec.get("color") and sel is None:
             t = _with(t, df, spec["color"])
-        bars = alt.Chart(t).mark_bar(opacity=0.85).encode(
-            x=alt.X(f"{col}:Q", bin=alt.Bin(maxbins=spec.get("bins") or 40), title=title), y="count():Q", color=colour(spec.get("color"))
+        bars = alt.Chart(_safe(t)).mark_bar(opacity=0.85).encode(
+            x=alt.X(f"{_f(col)}:Q", bin=alt.Bin(maxbins=spec.get("bins") or 40), title=title), y="count():Q", color=colour(spec.get("color"))
         )
         if spec.get("facet"):
             t2 = _with(t, df, spec["facet"])
-            return bars.properties(data=t2, height=110).facet(row=f"{spec['facet']}:N")
+            return bars.properties(data=_safe(t2), height=110).facet(row=alt.Row(f"{_f(spec['facet'])}:N", title=label(spec["facet"])))
         return bars
 
     if kind == "map":
@@ -96,7 +109,7 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
         if sel is None:
             t = _with(t, df, spec["color"], how="left")
         land = alt.Chart(alt.topo_feature(LAND, "land")).mark_geoshape(fill="#e5e7eb", stroke="white")
-        pts = alt.Chart(t).mark_circle(size=18, opacity=0.85).encode(
+        pts = alt.Chart(_safe(t)).mark_circle(size=18, opacity=0.85).encode(
             longitude="lon:Q", latitude="lat:Q", color=colour(spec["color"]), tooltip=["id", "title", "collection", "platform"]
         )
         return (land + pts).project("equalEarth").properties(width=800, height=420)
@@ -126,14 +139,15 @@ def chart(df: pd.DataFrame, spec: dict, descriptors: pd.DataFrame | None = None)
         t = df[df[x].notna() & df[y].notna()].copy()
         if spec.get("color") and sel is None:
             t = _with(t, df, spec["color"], how="left")
-        pts = alt.Chart(t).mark_circle(size=24, opacity=0.8).encode(
-            x=alt.X(f"{x}:Q", scale=alt.Scale(type="log" if spec.get("logX") else "linear")),
-            y=alt.Y(f"{y}:Q", scale=alt.Scale(type="log" if spec.get("logY") else "linear")),
-            color=colour(spec.get("color")), tooltip=["id", "title", x, y],
+        fx, fy = _f(x), _f(y)
+        pts = alt.Chart(_safe(t)).mark_circle(size=24, opacity=0.8).encode(
+            x=alt.X(f"{fx}:Q", title=x, scale=alt.Scale(type="log" if spec.get("logX") else "linear")),
+            y=alt.Y(f"{fy}:Q", title=y, scale=alt.Scale(type="log" if spec.get("logY") else "linear")),
+            color=colour(spec.get("color")), tooltip=["id", "title", alt.Tooltip(f"{fx}:Q", title=x), alt.Tooltip(f"{fy}:Q", title=y)],
         )
         if spec.get("diagonal"):
             hi = float(max(t[x].max(), t[y].max())) if len(t) else 1.0
-            line = alt.Chart(pd.DataFrame({x: [0.0, hi], y: [0.0, hi]})).mark_line(strokeDash=[4, 3], color="#94a3b8").encode(x=f"{x}:Q", y=f"{y}:Q")
+            line = alt.Chart(pd.DataFrame({fx: [0.0, hi], fy: [0.0, hi]})).mark_line(strokeDash=[4, 3], color="#94a3b8").encode(x=f"{fx}:Q", y=f"{fy}:Q")
             return pts + line
         return pts
 

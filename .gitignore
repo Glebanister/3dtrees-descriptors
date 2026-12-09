@@ -8,3 +8,5 @@ __pycache__/
 data/
 *.egg-info/
 *.tsbuildinfo
+# explore-pair: marimo log and access token
+research/notebooks/.marimo.*

@@ -12,13 +12,13 @@ from a View shows the same Datasets the site does.
     kit.coverage(df, "close")                # share of world forest with an AlphaEarth analogue
 """
 
-from .data import descriptors, load, neighbours, snapshots, sources, world, world_meta, world_points
+from .data import descriptors, load, use_server, neighbours, snapshots, sources, world, world_meta, world_points
 from .dims import DIMS, categories, dim_column, in_category
 from .selection import apply_selections, mask, selection_mask
 from .quality import outliers
 from .charts import chart, coverage, world_shares
 from .compare import compare
-from .links import catalog_url, dataset_url, from_link, View
+from .links import catalog_url, dataset_url, from_link, server_of, View
 
 __all__ = [
     "DIMS",
@@ -39,10 +39,12 @@ __all__ = [
     "mask",
     "outliers",
     "selection_mask",
+    "server_of",
     "snapshots",
     "sources",
     "world",
     "world_meta",
     "world_points",
+    "use_server",
     "world_shares",
 ]

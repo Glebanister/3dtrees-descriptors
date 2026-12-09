@@ -14,6 +14,15 @@ import pandas as pd
 SERVER = os.environ.get("EXPLORE_SERVER", "http://localhost:23310")
 
 
+def use_server(url: str | None) -> str:
+    """Read snapshots from `url` (the server a notebook's link came from), unless
+    $EXPLORE_SERVER says otherwise. Local data/ still comes first."""
+    global SERVER
+    if url and not os.environ.get("EXPLORE_SERVER"):
+        SERVER = url.rstrip("/")
+    return SERVER
+
+
 def _data_dir() -> Path | None:
     """data/ of the repo: $EXPLORE_DATA, or the nearest data/snapshots above here or the cwd."""
     env = os.environ.get("EXPLORE_DATA")

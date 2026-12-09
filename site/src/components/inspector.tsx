@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ExternalLink, Minus, Plus, X } from 'lucide-react';
 import { MOD } from '@/charts/common';
 import { holds, SELECTION_COLOR, SELECTION_IDS } from '@/lib/selection';
@@ -11,10 +11,10 @@ import { CardBody } from './dataset-card';
 const PAGE = 60;
 
 /**
- * The one dropdown for Datasets: what a chart pick holds, a selection's members, or a
- * single Dataset's card.
+ * The Datasets section of the right panel: what a chart click holds, a selection's members,
+ * or a single Dataset's card.
  */
-export function Inspector() {
+export function DatasetsPane() {
   const { inspect, setInspect, evaluated, byId, state, pick } = useExplore();
   const [shown, setShown] = useState(PAGE);
   const [filter, setFilter] = useState('');
@@ -22,22 +22,6 @@ export function Inspector() {
     setShown(PAGE);
     setFilter('');
   }, [inspect?.ids, inspect?.title]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setInspect(null);
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [setInspect]);
-  // A press outside closes it but still reaches the page, so a chart drag works while it is open.
-  const box = useRef<HTMLDivElement>(null);
-  const open = !!inspect;
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setInspect(null);
-    };
-    document.addEventListener('pointerdown', down, true);
-    return () => document.removeEventListener('pointerdown', down, true);
-  }, [open, setInspect]);
 
   const datasets = useMemo(
     () =>
@@ -47,35 +31,19 @@ export function Inspector() {
         .sort((a, b) => (a.collection ?? '').localeCompare(b.collection ?? '') || a.id - b.id),
     [inspect?.ids, byId],
   );
-  if (!inspect) return null;
+  if (!inspect) return <p className="px-3 py-2 text-xs text-muted-foreground">Click anything on a chart, or a selection's list icon, to see its Datasets here.</p>;
 
-  const close = () => setInspect(null);
   const listed = filter
     ? datasets.filter((d) => `${d.id} ${d.collection ?? ''} ${d.title ?? ''}`.toLowerCase().includes(filter.toLowerCase()))
     : datasets;
   const catalog = datasets.length === 1 ? { url: datasetUrl(datasets[0].id), filters: ['this Dataset'] } : catalogUrl(datasets);
   const sel = inspect.selection ? evaluated.find((e) => e.selection.id === inspect.selection) : undefined;
 
-  // Keep it on screen.
-  const W = 400;
-  const clampX = (v: number) => Math.max(8, Math.min(v, window.innerWidth - W - 8));
-  // Beside the View it came from, on its roomier side, so the chart stays visible.
-  const b = inspect.beside;
-  const x = b ? (window.innerWidth - b.right >= b.left ? clampX(b.right + 8) : clampX(b.left - W - 8)) : clampX(inspect.x);
-  const y = Math.max(56, Math.min(inspect.y, window.innerHeight - 320));
-
   return (
-    <>
-      <div
-        ref={box}
-        role="dialog"
-        aria-label={inspect.title}
-        className="fixed z-50 flex flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-xl"
-        style={{ left: x, top: y, width: W, maxHeight: `calc(100vh - ${y + 12}px)` }}
-      >
+    <div className="flex h-full min-h-0 flex-col">
         <div className="flex items-start gap-2 border-b px-3 py-2">
           {inspect.card != null && datasets.length > 1 && (
-            <button aria-label="Back to the list" onClick={() => setInspect({ ...inspect, card: null })} className="mt-0.5 rounded p-0.5 hover:bg-muted">
+            <button aria-label="Back to the list" title="Back to the list" onClick={() => setInspect({ ...inspect, card: null })} className="mt-0.5 rounded p-0.5 hover:bg-muted">
               <ArrowLeft className="size-4" />
             </button>
           )}
@@ -90,7 +58,7 @@ export function Inspector() {
             </div>
             {inspect.card == null && <div className="text-xs text-muted-foreground">{plural(datasets.length, 'Dataset')}</div>}
           </div>
-          <button aria-label="Close" onClick={close} className="rounded p-0.5 hover:bg-muted">
+          <button aria-label="Clear" title="Clear" onClick={() => setInspect(null)} className="rounded p-0.5 hover:bg-muted">
             <X className="size-4" />
           </button>
         </div>
@@ -112,7 +80,6 @@ export function Inspector() {
                   <button
                     onClick={() => {
                       pick(p.view, p.viewTitle, p.rule, true);
-                      setInspect(null);
                     }}
                     className="flex w-full items-center gap-2 border-b px-3 py-2 text-left text-sm hover:bg-muted"
                   >
@@ -174,7 +141,6 @@ export function Inspector() {
             </>
           )}
         </div>
-      </div>
-    </>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Check, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, LayoutDashboard, List, Moon, Plus, Share2, Sun, Trees, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Eye, EyeOff, House, Keyboard, LayoutDashboard, List, Moon, Plus, Redo2, Share2, Sun, Trees, Undo2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useSnapshotList } from '@/lib/data';
@@ -19,13 +19,38 @@ import {
 } from '@/lib/selection';
 import { cn, copyText } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { Inspector } from './inspector';
+import { DatasetsPane } from './inspector';
 import { MOD } from '@/charts/common';
 
+/** A key press meant for a text field, not for the page. */
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
 export function Shell() {
-  const { loading, error } = useExplore();
+  const { loading, error, inspect, undo, redo } = useExplore();
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
+  // Datasets stays folded until there is something to show; a click that shows something opens it.
+  const [datasetsOpen, setDatasetsOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  useEffect(() => {
+    if (!inspect) return;
+    setRight(true);
+    setDatasetsOpen(true);
+  }, [inspect]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && (k === 'z' || (k === 'y' && e.ctrlKey))) {
+        if (typing(e.target)) return;
+        e.preventDefault();
+        if (k === 'y' || e.shiftKey) redo();
+        else undo();
+      } else if (e.key === 'Escape' && !e.defaultPrevented) setDatasetsOpen(false);
+      else if (e.key === '?' && !typing(e.target)) setKeysOpen((o) => !o);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [undo, redo]);
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
@@ -43,13 +68,15 @@ export function Shell() {
           <div className="ml-auto flex items-center gap-3">
             {!loading && !error && (
               <>
+                <UndoRedo />
                 <SnapshotChip />
                 <ShareLink />
               </>
             )}
+            <KeysHelp open={keysOpen} onOpenChange={setKeysOpen} />
             <ThemeToggle />
             <button
-              aria-label={right ? 'Hide selections' : 'Show selections'}
+              aria-label={right ? 'Hide the right panel' : 'Show the right panel'}
               onClick={() => setRight(!right)}
               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             >
@@ -76,11 +103,10 @@ export function Shell() {
         </main>
         {right && !loading && !error && (
           <Rail side="right" storageKey="explore-rail-right" initial={360} min={280} max={720}>
-            <SelectionsRail />
+            <RightPanel datasetsOpen={datasetsOpen} setDatasetsOpen={setDatasetsOpen} />
           </Rail>
         )}
       </div>
-      {!loading && !error && <Inspector />}
     </div>
   );
 }
@@ -111,7 +137,7 @@ function Rail({ side, storageKey, initial, min, max, children }: { side: 'left' 
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label={side === 'left' ? 'Resize the examples' : 'Resize the selections'}
+        aria-label={side === 'left' ? 'Resize the examples' : 'Resize the right panel'}
         aria-valuenow={width}
         aria-valuemin={min}
         aria-valuemax={max}
@@ -195,20 +221,115 @@ function TopicsRail() {
   );
 }
 
-// ---- right: selections ----
+// ---- right: stacked sections, as in an IDE side bar ----
 
-function SelectionsRail() {
+/** A setting of this browser's layout, kept in localStorage like the rail widths. */
+function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => localStorage.setItem(key, JSON.stringify(v)), [key, v]);
+  return [v, setV];
+}
+
+/**
+ * Selections on top, Datasets below. Each folds at its header; when both are open, the line
+ * between them drags to share the height (double-click resets it).
+ */
+function RightPanel({ datasetsOpen, setDatasetsOpen }: { datasetsOpen: boolean; setDatasetsOpen: (open: boolean) => void }) {
+  const { evaluated, inspect } = useExplore();
+  const [selectionsOpen, setSelectionsOpen] = useStored('explore-panel-selections-open', true);
+  // The share of the height Datasets takes when both sections are open.
+  const [split, setSplit] = useStored('explore-panel-split', 0.5);
+  const box = useRef<HTMLElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const clamp = (f: number) => Math.max(0.15, Math.min(0.85, f));
+  const both = selectionsOpen && datasetsOpen;
+  return (
+    <aside ref={box} aria-label="Selections and Datasets" className="flex h-full flex-col border-l bg-muted/20">
+      <SectionHeader title="Selections" open={selectionsOpen} onToggle={() => setSelectionsOpen(!selectionsOpen)} note={evaluated.length ? evaluated.map((e) => e.selection.id).join(' ') : undefined} />
+      {selectionsOpen && (
+        <div className="min-h-0 overflow-y-auto" style={{ flex: both ? `1 1 ${(1 - split) * 100}%` : '1 1 0' }}>
+          <SelectionsBody />
+        </div>
+      )}
+      {both && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize Selections and Datasets"
+          tabIndex={0}
+          title="Drag to resize; double-click to reset"
+          className={cn('relative z-10 -my-[3px] h-1.5 shrink-0 cursor-row-resize transition-colors hover:bg-ring/40 focus-visible:bg-ring/60 focus-visible:outline-none', dragging && 'bg-ring/60')}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDragging(true);
+            document.body.style.cursor = 'row-resize';
+          }}
+          onPointerMove={(e) => {
+            const r = box.current?.getBoundingClientRect();
+            if (dragging && r) setSplit(clamp((r.bottom - e.clientY) / r.height));
+          }}
+          onPointerUp={() => {
+            setDragging(false);
+            document.body.style.cursor = '';
+          }}
+          onDoubleClick={() => setSplit(0.5)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp') setSplit(clamp(split + 0.05));
+            else if (e.key === 'ArrowDown') setSplit(clamp(split - 0.05));
+            else return;
+            e.preventDefault();
+          }}
+        />
+      )}
+      {!selectionsOpen && !datasetsOpen && <div className="flex-1" />}
+      <SectionHeader
+        title="Datasets"
+        open={datasetsOpen}
+        onToggle={() => setDatasetsOpen(!datasetsOpen)}
+        note={inspect ? fmtCount(inspect.ids.length) : undefined}
+        className={cn(selectionsOpen && 'border-t')}
+      />
+      {datasetsOpen && (
+        <div className="min-h-0 bg-background" style={{ flex: both ? `1 1 ${split * 100}%` : '1 1 0' }}>
+          <DatasetsPane />
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function SectionHeader({ title, open, onToggle, note, className }: { title: string; open: boolean; onToggle: () => void; note?: string; className?: string }) {
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <button
+      onClick={onToggle}
+      aria-expanded={open}
+      className={cn('flex h-8 w-full shrink-0 items-center gap-1 px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase hover:bg-muted hover:text-foreground', className)}
+    >
+      <Chevron className="size-3.5" />
+      {title}
+      {note && <span className="ml-auto font-normal tracking-normal normal-case tabular-nums">{note}</span>}
+    </button>
+  );
+}
+
+function SelectionsBody() {
   const { evaluated, addSelection, all } = useExplore();
   const free = SELECTION_IDS.length - evaluated.length;
   return (
-    <aside aria-label="Selections" className="h-full space-y-3 overflow-y-auto border-l bg-muted/20 p-3">
-      <div className="flex items-baseline justify-between px-1">
-        <h2 className="text-sm font-semibold">Selections</h2>
-        <span className="text-xs text-muted-foreground">{fmtCount(all.length)} Datasets in the Catalog</span>
-      </div>
+    <div className="space-y-3 px-3 pb-3">
+      <div className="px-1 text-xs text-muted-foreground">{fmtCount(all.length)} Datasets in the Catalog</div>
       {!evaluated.length && (
         <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-          Click anything on a chart to see its Datasets. {MOD}-click picks it for selection A, {MOD}-click again takes it out.
+          Click anything on a chart to see its Datasets below. {MOD}-click picks it for selection A, {MOD}-click again takes it out.
           Picks in one chart add up (OR); picks in different charts narrow the selection (AND). Picks get a ring in the
           selection's colour.
         </p>
@@ -224,7 +345,7 @@ function SelectionsRail() {
           <Plus className="size-4" /> New selection {SELECTION_IDS.find((id) => !evaluated.some((e) => e.selection.id === id))}
         </button>
       )}
-    </aside>
+    </div>
   );
 }
 
@@ -254,13 +375,7 @@ function SelectionCard({ ev }: { ev: Evaluated }) {
           </div>
           <div className="text-[11px] text-muted-foreground">{active ? `Active: ${MOD}-clicks pick for it` : 'Click to make active'}</div>
         </div>
-        <RailIcon
-          label="List its Datasets"
-          onClick={(e) => {
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-            setInspect({ x: r.left - 400, y: r.bottom + 4, title: `Selection ${sel.id}`, ids: [...ev.members], selection: sel.id });
-          }}
-        >
+        <RailIcon label="List its Datasets" onClick={() => setInspect({ title: `Selection ${sel.id}`, ids: [...ev.members], selection: sel.id })}>
           <List className="size-4" />
         </RailIcon>
         <RailIcon label={sel.paused ? 'Show on charts' : 'Pause: hide from charts'} onClick={() => updateSelection(sel.id, (s) => ({ ...s, paused: !s.paused }))}>
@@ -493,5 +608,55 @@ function ThemeToggle() {
     >
       {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </button>
+  );
+}
+
+// ---- header: undo and shortcuts ----
+
+function UndoRedo() {
+  const { undo, redo, canUndo, canRedo } = useExplore();
+  const btn = 'rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent';
+  return (
+    <div className="flex items-center">
+      <button aria-label="Undo" title={`Undo (${MOD}Z)`} disabled={!canUndo} onClick={undo} className={btn}>
+        <Undo2 className="size-4" />
+      </button>
+      <button aria-label="Redo" title={`Redo (${MOD === '⌘' ? '⇧⌘Z' : 'Ctrl+Y'})`} disabled={!canRedo} onClick={redo} className={btn}>
+        <Redo2 className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+const KEYS: [string, string][] = [
+  [`${MOD}-click`, 'Pick for the active selection; again takes it out'],
+  [`${MOD}Z`, 'Undo a change to selections, Views or the dashboard'],
+  [MOD === '⌘' ? '⇧⌘Z' : 'Ctrl+Y', 'Redo'],
+  ['Esc', 'Fold the Datasets section'],
+  ['?', 'Show these shortcuts'],
+];
+
+function KeysHelp({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <button aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+          <Keyboard className="size-4" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-3">
+        <div className="mb-2 text-sm font-semibold">Keyboard shortcuts</div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+          {KEYS.map(([k, what]) => (
+            <div key={k} className="contents">
+              <dt>
+                <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-[11px]">{k}</kbd>
+              </dt>
+              <dd className="text-muted-foreground">{what}</dd>
+            </div>
+          ))}
+        </dl>
+      </PopoverContent>
+    </Popover>
   );
 }

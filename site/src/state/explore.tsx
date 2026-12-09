@@ -38,15 +38,10 @@ export interface ViewState {
 }
 
 /**
- * The dropdown over the page: Datasets from a chart, a selection or one Dataset, with
- * what you can do with them. Transient, so links do not carry it.
+ * What the Datasets section of the right panel shows: Datasets from a chart, a selection or
+ * one Dataset, with what you can do with them. Transient, so links do not carry it.
  */
 export interface Inspect {
-  /** Where it opens, in viewport pixels. */
-  x: number;
-  y: number;
-  /** The View it came from, left and right edges: it opens beside it rather than over the chart. */
-  beside?: { left: number; right: number };
   title: string;
   ids: number[];
   /** A chart's Datasets: the dropdown can pick them, as ⌘-click does. */
@@ -58,6 +53,8 @@ export interface Inspect {
 }
 
 const STORAGE_KEY = 'explore-state-v2';
+const UNDO_MERGE_MS = 400;
+const UNDO_DEPTH = 100;
 
 interface ExploreContext {
   state: ViewState | null;
@@ -97,8 +94,13 @@ interface ExploreContext {
 
   inspect: Inspect | null;
   setInspect: (i: Inspect | null) => void;
-  /** Open one Dataset's card at a point (or the middle of the screen). */
-  openCard: (id: number, at?: { x: number; y: number }) => void;
+  /** Show one Dataset's card in the Datasets section. */
+  openCard: (id: number) => void;
+  /** Step back or forward through your own changes: selections, View settings, the dashboard. */
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   restore: (s: ViewState) => void;
   setSnapshot: (id: string) => void;
 }
@@ -222,7 +224,37 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   const evaluated = useMemo(() => (state ? state.selections.map((s) => evaluate(s, all)) : []), [state, all]);
   const shown = useMemo(() => evaluated.filter((e) => !e.selection.paused), [evaluated]);
 
-  const update = useCallback((fn: (s: ViewState) => ViewState) => setState((s) => (s ? fn(s) : s)), []);
+  // Undo history: every change you make goes through `update`. Changes close together (a
+  // slider drag, typing in a filter) make one step. Moving between pages is not a change.
+  const live = useRef(state);
+  live.current = state;
+  const past = useRef<ViewState[]>([]);
+  const future = useRef<ViewState[]>([]);
+  const lastChange = useRef(0);
+  const update = useCallback((fn: (s: ViewState) => ViewState) => {
+    const s = live.current;
+    if (!s) return;
+    const next = fn(s);
+    if (next === s) return;
+    const now = Date.now();
+    if (now - lastChange.current > UNDO_MERGE_MS || !past.current.length) past.current = [...past.current, s].slice(-UNDO_DEPTH);
+    lastChange.current = now;
+    future.current = [];
+    live.current = next;
+    setState(next);
+  }, []);
+  const travel = useCallback((from: { current: ViewState[] }, to: { current: ViewState[] }) => {
+    const s = live.current;
+    const prev = from.current.at(-1);
+    if (!s || !prev) return;
+    from.current = from.current.slice(0, -1);
+    to.current = [...to.current, s];
+    lastChange.current = 0;
+    // Stay on this page: undo changes what is on it, not where you are.
+    const next = { ...prev, path: s.path };
+    live.current = next;
+    setState(next);
+  }, []);
 
   const value: ExploreContext = {
     state,
@@ -314,10 +346,15 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
 
     inspect,
     setInspect,
-    openCard: (id, at) =>
-      setInspect({ x: at?.x ?? window.innerWidth / 2 - 200, y: at?.y ?? 80, title: `Dataset #${id}`, ids: [id], card: id }),
+    openCard: (id) => setInspect({ title: `Dataset #${id}`, ids: [id], card: id }),
+    undo: () => travel(past, future),
+    redo: () => travel(future, past),
+    canUndo: past.current.length > 0,
+    canRedo: future.current.length > 0,
     restore: (s) => {
       setLastSession(null);
+      past.current = [];
+      future.current = [];
       jump.current = s.path || '/';
       setState({ ...fresh(s.snapshot, s.path), ...s, path: jump.current });
     },

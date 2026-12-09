@@ -61,7 +61,7 @@ export function OutlierTable({ outliers, descriptors, baseline, limit, sets, onC
                 <tr
                   key={`${o.dataset.id}-${o.descriptor}`}
                   onClick={(e) =>
-                    isSelect(e) ? onChoose(choice({ type: 'ids', ids: [o.dataset.id] }, [o.dataset.id], `#${o.dataset.id}`, e)) : openCard(o.dataset.id, { x: e.clientX, y: e.clientY })
+                    isSelect(e) ? onChoose(choice({ type: 'ids', ids: [o.dataset.id] }, [o.dataset.id], `#${o.dataset.id}`, e)) : openCard(o.dataset.id)
                   }
                   title={`Click for the card; ${MOD}-click picks this Dataset, ${MOD}-click again takes it out`}
                   className="cursor-pointer border-t hover:bg-muted/50"

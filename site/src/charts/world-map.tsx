@@ -214,7 +214,7 @@ export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus,
       if (f) {
         const id = f.properties.id as number;
         if (ev.metaKey || ev.ctrlKey) onChoose(choice({ type: 'ids', ids: [id] }, [id], `#${id}`, ev));
-        else openCard(id, { x: ev.clientX + 8, y: ev.clientY + 8 });
+        else openCard(id);
         return;
       }
       const edge = near(e, 'boxes-edge');

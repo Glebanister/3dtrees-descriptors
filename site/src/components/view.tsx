@@ -80,12 +80,11 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
   const [pinned, setPinned] = useState(false);
   const [marimo, setMarimo] = useState(false);
 
-  // ⌘-click picks (or unpicks); a plain click opens the Datasets behind it, beside this View so the chart stays in sight.
+  // ⌘-click picks (or unpicks); a plain click shows the Datasets behind it in the right panel.
   const sectionRef = useRef<HTMLElement>(null);
   const onChoose = (c: Choice) => {
     if (c.select) return pick(viewKey, title, c.rule, true);
-    const r = sectionRef.current?.getBoundingClientRect();
-    setInspect({ x: c.x + 8, y: c.y + 8, beside: r && { left: r.left, right: r.right }, title: c.label, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
+    setInspect({ title: c.label, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
   };
   // A hovered legend entry lights its category up, as an open dropdown does.
   const [hover, setHover] = useState<Rule | null>(null);

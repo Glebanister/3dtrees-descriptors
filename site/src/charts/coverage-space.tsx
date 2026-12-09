@@ -7,7 +7,7 @@ import { analogues, type Neighbours } from '@/lib/coverage';
 import type { AlphaEarthType, Dataset, WorldTable } from '@/lib/types';
 import { useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import { choice, isSelect, localPoint, MOD, Tip, useWidth, type ChartProps, type Mark, type TipState } from './common';
+import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, Tip, useWidth, type ChartProps, type Mark, type TipState } from './common';
 
 /**
  * Pale (has an analogue) to dark ink (none), the same scale as the map's cells. Lightness only, no hue:
@@ -80,7 +80,7 @@ const typeMark = (marks: Mark[], label: string) => marks.find((m) => m.rule.type
  * types ranked by how much of them lacks an analogue; hovering one lights it up, clicking zooms to it,
  * ⌘-clicking picks its Datasets. Bins and dots are drawn on canvas so panning stays smooth.
  */
-export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, color, height, datasets, sets, onChoose, marks = [] }: Props) {
+export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, color, height, datasets, sets, onChoose, onHover, marks = [], focus }: Props) {
   const ae = world.alphaearth!;
   const dark = useDark();
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -296,18 +296,20 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
   // --- Datasets, drawn on their own canvas.
   const colorKeys = useMemo(() => (color ? categories(color, pts) : []), [color, pts]);
   const dotStyle = useMemo(() => {
+    const lit = litCategories(focus, color?.key);
     const picked = new Map<number, string>();
     for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
     const out = pts.map((d) => {
       const own = sets.find((s) => s.members.has(d.id));
       const k = color?.of(d)[0];
       const fill = own ? own.color : !color ? 'var(--base-mark)' : k === undefined ? '#cbd5e1' : colorOf(color, k, colorKeys.indexOf(k));
-      return { d, fill, own: !!own, faded: sets.length > 0 && !own, ring: picked.get(d.id) };
+      const faded = sets.length > 0 && !own;
+      return { d, fill, own: !!own, faded: lit ? !(k !== undefined && lit.has(k)) : faded, alpha: litOpacity(lit, k, faded ? 0.3 : 0.95), ring: picked.get(d.id) };
     });
     // Faded first, then the rest, then selection members on top.
     const rank = (s: (typeof out)[number]) => (s.faded ? 0 : 1) + (s.own ? 1 : 0);
     return out.sort((a, b) => rank(a) - rank(b));
-  }, [pts, sets, marks, color, colorKeys]);
+  }, [pts, sets, marks, color, colorKeys, focus]);
   const r0 = Math.min(5, 2.8 * Math.max(1, Math.sqrt(zoom) * 0.7));
   const dotXY = useMemo(() => dotStyle.map(({ d }) => [sx(d.values.alphaearth_x!), sy(d.values.alphaearth_y!)] as const), [dotStyle, v.cx, v.cy, v.u, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -323,7 +325,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
       if (x < -10 || y < -10 || x > cw + 10 || y > height + 10) continue;
       const s = dotStyle[i];
       const r = (s.own ? r0 * 1.3 : r0) + (i === hoverDot ? 1.5 : 0);
-      g.globalAlpha = s.faded ? 0.3 : 0.95;
+      g.globalAlpha = s.alpha;
       g.fillStyle = s.fill === 'var(--base-mark)' ? base : s.fill;
       g.beginPath();
       g.arc(x, y, r, 0, Math.PI * 2);
@@ -510,23 +512,7 @@ export function CoverageSpace({ world, nb, cov, catalogMask, maxByte, whose, col
     <div ref={ref} className="relative select-none" onMouseLeave={() => setTip(null)}>
       {color && (
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {colorKeys.map((k, i) => {
-            const items = pts.filter((d) => color.of(d)[0] === k);
-            const mk = marks.find((m) => m.rule.type === 'cats' && m.rule.dim === color.key && m.rule.values.includes(k));
-            return (
-              <button
-                key={k}
-                type="button"
-                className="inline-flex items-center gap-1.5 rounded px-1 hover:bg-muted hover:text-foreground"
-                style={mk ? { boxShadow: `0 0 0 2px ${mk.color}` } : undefined}
-                title={`Click to see these ${items.length}; ${MOD}-click to pick them all`}
-                onClick={(e) => onChoose(choice({ type: 'cats', dim: color.key, values: [k] }, items.map((d) => d.id), labelOf(color, k), e))}
-              >
-                <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(color, k, i) }} /> {labelOf(color, k)}
-                <span className="tabular-nums opacity-70">{items.length}</span>
-              </button>
-            );
-          })}
+          <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
         </div>
       )}
       <div className={cn('flex gap-4', !side && 'flex-col')}>

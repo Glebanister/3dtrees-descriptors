@@ -4,7 +4,7 @@ import { matches } from '@/lib/selection';
 import { fmtCompact, fmtValue, plural } from '@/lib/format';
 import type { Dataset } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { choice, isSelect, localPoint, MOD, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, ColorLegend, isSelect, litCategories, litOpacity, localPoint, MOD, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
   x: { id: string; label: string; unit: string };
@@ -61,7 +61,7 @@ export interface DensityLayer {
   color?: string;
 }
 
-export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, logX, logY, diagonal, height, density = [], labels = [], footer }: Props) {
+export function Scatter({ datasets, sets, onChoose, onHover, marks = [], focus, x, y, color, logX, logY, diagonal, height, density = [], labels = [], footer }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const [lasso, setLassoState] = useState<[number, number][] | null>(null);
@@ -129,7 +129,7 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
   };
   const picked = new Map<number, string>();
   for (const mk of marks) for (const d of pts) if (!picked.has(d.id) && matches(mk.rule, d)) picked.set(d.id, mk.color);
-  const legendMark = (k: string) => (color ? marks.find((mk) => mk.rule.type === 'cats' && mk.rule.dim === color.key && mk.rule.values.includes(k)) : undefined);
+  const lit = litCategories(focus, color?.key);
   const inSet = (d: Dataset) => sets.filter((s) => s.members.has(d.id));
 
   const toLocal = (e: React.MouseEvent) => {
@@ -153,23 +153,7 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
     <div ref={ref} className="relative select-none" onMouseLeave={() => setTip(null)}>
       {color && (
         <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {colorKeys.map((k, i) => {
-            const items = pts.filter((d) => color.of(d)[0] === k);
-            const mk = legendMark(k);
-            return (
-              <button
-                key={k}
-                type="button"
-                className="inline-flex items-center gap-1.5 rounded px-1 hover:bg-muted hover:text-foreground"
-                style={mk ? { boxShadow: `0 0 0 2px ${mk.color}` } : undefined}
-                title={`Click to see these ${items.length}; ${MOD}-click to pick them all`}
-                onClick={(e) => onChoose(choice({ type: 'cats', dim: color.key, values: [k] }, items.map((d) => d.id), labelOf(color, k), e))}
-              >
-                <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(color, k, i) }} /> {labelOf(color, k)}
-                <span className="tabular-nums opacity-70">{items.length}</span>
-              </button>
-            );
-          })}
+          <ColorLegend color={color} keys={colorKeys} datasets={pts} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
         </div>
       )}
       {width > 0 && (
@@ -266,9 +250,10 @@ export function Scatter({ datasets, sets, onChoose, marks = [], x, y, color, log
                   cy={sy(d.values[y.id]!)}
                   r={own.length ? 4 : 3}
                   fill={own.length ? own[0].color : fill(d)}
-                  opacity={sets.length && !own.length ? 0.35 : 0.85}
+                  opacity={litOpacity(lit, color?.of(d)[0], sets.length && !own.length ? 0.35 : 0.85)}
                   className="cursor-pointer"
                   onClick={(e) => onChoose(choice({ type: 'ids', ids: [d.id] }, [d.id], d.title ?? `Dataset ${d.id}`, e))}
+                  onMouseLeave={() => setTip(null)}
                   onMouseMove={(e) =>
                     setTip({
                       ...localPoint(e, ref.current),

@@ -58,7 +58,10 @@ export function Inspector() {
 
   // Keep it on screen.
   const W = 400;
-  const x = Math.max(8, Math.min(inspect.x, window.innerWidth - W - 8));
+  const clampX = (v: number) => Math.max(8, Math.min(v, window.innerWidth - W - 8));
+  // Beside the View it came from, on its roomier side, so the chart stays visible.
+  const b = inspect.beside;
+  const x = b ? (window.innerWidth - b.right >= b.left ? clampX(b.right + 8) : clampX(b.left - W - 8)) : clampX(inspect.x);
   const y = Math.max(56, Math.min(inspect.y, window.innerHeight - 320));
 
   return (

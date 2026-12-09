@@ -4,7 +4,7 @@ import { SELECTION_IDS, type Range } from '@/lib/selection';
 import type { DimKey } from '@/lib/dims';
 import type { Dataset } from '@/lib/types';
 import { fmtCount, fmtValue } from '@/lib/format';
-import { choice, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
+import { choice, litCategories, litOpacity, localPoint, SetCounts, Tip, useWidth, type ChartProps, type TipState, MOD } from './common';
 
 type Value = (d: Dataset) => number | null | undefined;
 
@@ -85,6 +85,8 @@ export function Histogram({
   const [ref, width] = useWidth<HTMLDivElement>();
   const [tip, setTip] = useState<TipState | null>(null);
   const m = { l: 40, r: 8, t: 8, b: 22 };
+  // A hovered legend entry (or its open dropdown): the other colours step back.
+  const legendLit = litCategories(focus, dim);
 
   const usable = useMemo(() => histValues(datasets, value, log), [datasets, value, log]);
   const dom = domain ?? valueDomain(usable, value, log);
@@ -246,7 +248,7 @@ export function Histogram({
                       width={w}
                       height={h}
                       fill={colors[g] ?? 'var(--base-mark)'}
-                      fillOpacity={lit ? 1 : sets.length ? 0.45 : 0.85}
+                      fillOpacity={legendLit ? litOpacity(legendLit, g, 1) : lit ? 1 : sets.length ? 0.45 : 0.85}
                       stroke={lit ? 'var(--foreground)' : undefined}
                       strokeWidth={lit ? 1.5 : undefined}
                     />

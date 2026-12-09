@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import type { Evaluated, Rule, SelectionId } from '@/lib/selection';
+import { colorOf, labelOf, type Dim, type DimKey } from '@/lib/dims';
+import { matches, type Evaluated, type Rule, type SelectionId } from '@/lib/selection';
 import type { Dataset } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 /** Width of a container, kept current on resize. */
 export function useWidth<T extends HTMLElement>(): [RefObject<T>, number] {
@@ -86,6 +88,68 @@ export interface ChartProps {
   /** Selections that are not paused, drawn on top of the Datasets. */
   sets: Evaluated[];
   onChoose: (c: Choice) => void;
+  /** Hovering something outside the marks (a legend entry): the View lights it up as `focus`. */
+  onHover?: (rule: Rule | null) => void;
+}
+
+/** The colour categories `focus` is about (a legend entry hovered, or its dropdown open); null when it is about something else. */
+export function litCategories(focus: Rule | undefined, dim: DimKey | undefined): Set<string> | null {
+  return focus?.type === 'cats' && dim && focus.dim === dim ? new Set(focus.values) : null;
+}
+
+/** Opacity of a mark of category `k` while `lit` categories are in focus; `rest` otherwise. */
+export function litOpacity(lit: Set<string> | null, k: string | undefined, rest: number): number {
+  return lit ? (k !== undefined && lit.has(k) ? 1 : 0.12) : rest;
+}
+
+/**
+ * The legend of a chart's colour, the same on every chart: hover lights a category up on the
+ * chart, a click opens its Datasets, a ⌘-click picks them all. A pick shows as a ring.
+ */
+export function ColorLegend({
+  color,
+  keys,
+  datasets,
+  marks = [],
+  focus,
+  onChoose,
+  onHover,
+  shape = 'dot',
+}: {
+  color: Dim;
+  keys: string[];
+  datasets: Dataset[];
+  marks?: Mark[];
+  focus?: Rule;
+  onChoose: (c: Choice) => void;
+  onHover?: (rule: Rule | null) => void;
+  shape?: 'dot' | 'square';
+}) {
+  const lit = litCategories(focus, color.key);
+  return (
+    <>
+      {keys.map((k, i) => {
+        const rule: Rule = { type: 'cats', dim: color.key, values: [k] };
+        const items = datasets.filter((d) => matches(rule, d));
+        const mk = marks.find((m) => m.rule.type === 'cats' && m.rule.dim === color.key && m.rule.values.includes(k));
+        return (
+          <button
+            key={k}
+            type="button"
+            className={cn('inline-flex items-center gap-1.5 rounded px-1 hover:bg-muted hover:text-foreground', lit?.has(k) && 'bg-muted text-foreground')}
+            style={mk ? { boxShadow: `0 0 0 2px ${mk.color}` } : undefined}
+            title={`Click to see these ${items.length}; ${MOD}-click to pick them all`}
+            onMouseEnter={() => onHover?.(rule)}
+            onMouseLeave={() => onHover?.(null)}
+            onClick={(e) => onChoose(choice(rule, items.map((d) => d.id), labelOf(color, k), e))}
+          >
+            <span className={cn('inline-block size-2.5', shape === 'dot' ? 'rounded-full' : 'rounded-sm')} style={{ background: colorOf(color, k, i) }} /> {labelOf(color, k)}
+            <span className="tabular-nums opacity-70">{items.length}</span>
+          </button>
+        );
+      })}
+    </>
+  );
 }
 
 /** Counts per selection, as coloured chips. */

@@ -33,7 +33,7 @@ interface Props extends ChartProps {
  * Datasets are drawn on top and pick as on the map and the scatter. A click on a cell lists
  * the Catalog's closest Datasets to it; ⌘-click picks them.
  */
-export function CoverageChart({ world, nb, space, reach, color, against, onAgainst, height, datasets, sets, onChoose, marks, focus }: Props) {
+export function CoverageChart({ world, nb, space, reach, color, against, onAgainst, height, datasets, sets, onChoose, onHover, marks, focus }: Props) {
   const ae = world.alphaearth!;
   const dark = useDark();
   const reachDistance = ae.reach?.[reach] ?? ae.coverage_threshold;
@@ -103,7 +103,7 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
     return (
       <>
         {header}
-        <CoverageSpace world={world} nb={nb} cov={cov} catalogMask={catalogMask} maxByte={maxByte} whose={whose} color={color} height={height + 120} datasets={datasets} sets={sets} onChoose={onChoose} marks={marks} focus={focus} />
+        <CoverageSpace world={world} nb={nb} cov={cov} catalogMask={catalogMask} maxByte={maxByte} whose={whose} color={color} height={height + 120} datasets={datasets} sets={sets} onChoose={onChoose} onHover={onHover} marks={marks} focus={focus} />
       </>
     );
 
@@ -114,6 +114,7 @@ export function CoverageChart({ world, nb, space, reach, color, against, onAgain
         datasets={datasets}
         sets={sets}
         onChoose={onChoose}
+        onHover={onHover}
         marks={marks}
         focus={focus}
         color={color}

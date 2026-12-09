@@ -43,6 +43,8 @@ export interface Preset {
   spec: ChartSpec;
 }
 
+const AGREEMENT = 'agreement_with_others[segmentanytree]';
+
 export const PRESETS: Preset[] = [
   {
     id: 'platform-location',
@@ -119,6 +121,26 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'histogram', descriptor: 'agreement_with_others[segmentanytree]', color: 'platform', facet: null, log: false, bins: 20 },
   },
   {
+    id: 'agreement-platform',
+    short: 'Method agreement per platform',
+    title: 'Is Method agreement a platform effect?',
+    howToRead: 'Tree-matching F1 between SegmentAnyTree and ForestMamba, one histogram per platform. Compare where each platform peaks.',
+    example:
+      'If TLS sits around 0.7 and ULS around 0.3, the Methods mostly agree on dense terrestrial scans and mostly disagree on drone data: tree descriptors from ULS depend more on the Method you choose.',
+    try: ['Select the low-F1 part of one platform: where on the map are they?', 'Switch the descriptor to stem density: do the platforms differ there too?'],
+    spec: { kind: 'histogram', descriptor: AGREEMENT, color: null, facet: 'platform', log: false, bins: 20 },
+  },
+  {
+    id: 'agreement-density',
+    short: 'Agreement vs point density',
+    title: 'Do the Methods agree more on denser scans?',
+    howToRead: 'Each dot is a Dataset: point density per square metre of footprint (log axis) against tree-matching F1 between the two Methods.',
+    example:
+      'If F1 climbs from about 0.3 below 100 pts/m² to about 0.7 above 5,000, disagreement is mostly a sparse-data problem. A flat cloud means density does not explain it: look at canopy height or forest type instead.',
+    try: ['Set X to canopy height p95: do the Methods struggle in tall forest?', 'Set X to stem density: do crowded plots agree less?'],
+    spec: { kind: 'scatter', x: 'point_density_m2', y: AGREEMENT, color: 'platform', logX: true, logY: false, diagonal: false },
+  },
+  {
     id: 'methods-stems',
     short: 'Stem density: SegmentAnyTree vs ForestMamba',
     title: 'Do the Methods count the same number of trees?',
@@ -162,6 +184,19 @@ export const PRESETS: Preset[] = [
     howToRead: 'Datasets per country, coloured by platform.',
     example: 'If three countries hold half the Datasets, a model trained on the Catalog has mostly seen their forest management, species and terrain.',
     spec: { kind: 'bars', rows: 'country', color: 'platform', measure: 'count', normalize: false, top: 20 },
+  },
+  {
+    id: 'agreement-biome',
+    short: 'Method agreement per biome',
+    title: 'In which forest kinds do the Methods disagree?',
+    howToRead: 'Datasets with both Methods, per biome, split into five equal-sized bins of tree-matching F1 (SegmentAnyTree vs ForestMamba). Each bar sums to 100%.',
+    example:
+      'If boreal bars are mostly the top F1 bins while tropical ones are mostly the bottom bin, disagreement is a forest-kind problem, not just noise: tree descriptors there depend on the Method.',
+    try: [
+      '⌘-click the yellow parts (lowest F1) to pick them for selection A, then open Biome × canopy height gaps and rank against A.',
+      'Switch the rows to platform: is it the forest or the scanner?',
+    ],
+    spec: { kind: 'bars', rows: 'ref:biome', color: 'bin:agreement_with_others[segmentanytree]', measure: 'count', normalize: true, top: 15 },
   },
   {
     id: 'methods',
@@ -495,6 +530,13 @@ const OWN_PAIRS: [x: string, y: string, label: string][] = [
   ['canopy_occlusion_percent', 'understory_occlusion_percent', 'Occlusion: understory vs canopy'],
 ];
 
+// How well the Methods agree, against what might explain it.
+const AGREEMENT_PAIRS: [x: string, y: string, label: string][] = [
+  ['point_density_m2', AGREEMENT, 'Method agreement vs point density'],
+  ['canopy_height_p95', AGREEMENT, 'Method agreement vs canopy height'],
+  ['stem_density_per_ha[segmentanytree]', AGREEMENT, 'Method agreement vs stem density'],
+];
+
 const variant = (id: string) => /^(.*)\[(.+)\]$/.exec(id);
 
 /**
@@ -524,6 +566,7 @@ export function scatterPairs(descriptors: (Named & { unit: string; skewed: boole
         out.push(make(ids[i], ids[j], `${base}: ${name(ids[j])} vs ${name(ids[i])}`, 'Method vs Method'));
       }
   for (const [x, y, l] of OWN_PAIRS) out.push(make(x, y, l, 'Ours vs ours'));
+  for (const [x, y, l] of AGREEMENT_PAIRS) out.push(make(x, y, l, 'Method agreement'));
   for (const d of descriptors) {
     const m = variant(d.id);
     const bbox = m ? `${m[1]}_bbox[${m[2]}]` : `${d.id}_bbox`;

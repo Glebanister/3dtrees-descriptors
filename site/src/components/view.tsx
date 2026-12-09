@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, Maximize2, NotebookPen, Pin, RotateCcw, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import type { Choice, Mark } from '@/charts/common';
+import { ColorLegend, type Choice, type Mark } from '@/charts/common';
 import { Histogram, histValues, valueDomain } from '@/charts/histogram';
 import { Matrix } from '@/charts/matrix';
 import { OutlierTable } from '@/charts/outliers';
@@ -80,11 +80,15 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
   const [pinned, setPinned] = useState(false);
   const [marimo, setMarimo] = useState(false);
 
-  // ⌘-click picks (or unpicks); a plain click opens the Datasets behind it.
-  const onChoose = (c: Choice) =>
-    c.select
-      ? pick(viewKey, title, c.rule, true)
-      : setInspect({ x: c.x + 8, y: c.y + 8, title: c.label, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
+  // ⌘-click picks (or unpicks); a plain click opens the Datasets behind it, beside this View so the chart stays in sight.
+  const sectionRef = useRef<HTMLElement>(null);
+  const onChoose = (c: Choice) => {
+    if (c.select) return pick(viewKey, title, c.rule, true);
+    const r = sectionRef.current?.getBoundingClientRect();
+    setInspect({ x: c.x + 8, y: c.y + 8, beside: r && { left: r.left, right: r.right }, title: c.label, ids: c.ids, pick: { rule: c.rule, view: viewKey, viewTitle: title } });
+  };
+  // A hovered legend entry lights its category up, as an open dropdown does.
+  const [hover, setHover] = useState<Rule | null>(null);
   // Where this chart's picks are: each shown selection's step made here.
   const marks: Mark[] = shown.flatMap((e) =>
     e.selection.steps.filter((st) => st.view === viewKey && !st.paused).map((st) => ({ rule: st.rule, color: e.color, selection: e.selection.id })),
@@ -100,10 +104,10 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
         : shown,
     [spec.kind, shown, viewKey, all],
   );
-  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s), inspect?.pick?.view === viewKey ? inspect.pick.rule : undefined, scopeSets);
+  const body = useViewBody(spec, all, descriptors, shown, onChoose, !!full, marks, (s) => setSpec(viewKey, s), hover ?? (inspect?.pick?.view === viewKey ? inspect.pick.rule : undefined), scopeSets, setHover);
 
   return (
-    <section className="rounded-xl border bg-card p-5">
+    <section ref={sectionRef} className="rounded-xl border bg-card p-5">
       <div className="mb-3 flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -187,13 +191,14 @@ export function View({ viewKey, full, startOpen }: ViewProps) {
 
 /** Copies a link to this View alone, in full view, with the selections. */
 function ShareButton({ viewKey }: { viewKey: string }) {
+  const { shareUrl } = useExplore();
   const [done, setDone] = useState(false);
   return (
     <IconButton
       label={done ? 'Link copied' : 'Copy a link to this View'}
       active={done}
       onClick={() => {
-        const url = `${window.location.origin}/view/${encodeURIComponent(viewKey)}${window.location.search}`;
+        const url = shareUrl(`/view/${encodeURIComponent(viewKey)}`);
         copyText(url);
         setDone(true);
         setTimeout(() => setDone(false), 1500);
@@ -430,6 +435,7 @@ function useViewBody(
   onSpec: (s: ChartSpec) => void,
   focus?: Rule,
   scopeSets: Evaluated[] = sets,
+  onHover?: (rule: Rule | null) => void,
 ): { chart: ReactNode; coverage: Coverage; perSet: ReactNode } {
   const { world, state } = useExplore();
   // Hooks run on every render, so the pairs load only when this view is a Coverage chart.
@@ -480,23 +486,26 @@ function useViewBody(
     case 'bars': {
       const rows = getDim(spec.rows);
       const color = spec.color ? getDim(spec.color) : null;
-      const keys = new Set(categories(rows, all, spec.top));
-      const ok = all.filter((d) => rows.of(d).some((c) => keys.has(c)));
-      const all_keys = categories(rows, all).length;
-      const notDrawn = all.filter((d) => rows.of(d).length && !rows.of(d).some((c) => keys.has(c))).length;
+      // Shares of a colour are shares among the Datasets that have one, so each bar sums to 100%.
+      const shareOf = spec.normalize && color;
+      const drawn = shareOf ? all.filter((d) => color.of(d).length) : all;
+      const keys = new Set(categories(rows, drawn, spec.top));
+      const ok = drawn.filter((d) => rows.of(d).some((c) => keys.has(c)));
+      const all_keys = categories(rows, drawn).length;
+      const notDrawn = drawn.filter((d) => rows.of(d).length && !rows.of(d).some((c) => keys.has(c))).length;
       return {
         chart: (
           <>
-            <DimLegend dim={spec.color} datasets={all} sets={sets} />
+            <DimLegend dim={spec.color} datasets={drawn} sets={sets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
             <div className="mt-2">
-              <StackedBars datasets={all} sets={sets} onChoose={onChoose} marks={marks} focus={focus} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
+              <StackedBars datasets={drawn} sets={sets} onChoose={onChoose} marks={marks} focus={focus} rows={rows} color={color} measure={spec.measure === 'area' ? area : one} unit={spec.measure === 'area' ? 'ha' : 'Datasets'} normalize={spec.normalize} top={spec.top} />
             </div>
           </>
         ),
         coverage: {
           shown: ok.length,
           total,
-          missing: [...dimMissing(all, [spec.rows]), [`only in smaller ${rows.label.toLowerCase()} categories`, notDrawn]],
+          missing: [...(shareOf ? dimMissing(all, [spec.color]) : []), ...dimMissing(drawn, [spec.rows]), [`only in smaller ${rows.label.toLowerCase()} categories`, notDrawn]],
           note: all_keys > spec.top ? `${plural(all_keys - spec.top, 'smaller category', 'smaller categories')} not drawn.` : undefined,
         },
         perSet: shownIn(new Set(ok.map((d) => d.id))),
@@ -523,7 +532,9 @@ function useViewBody(
         const facet = getDim(spec.facet);
         const keys = categories(facet, usable, 12);
         chart = (
-          <div className={cn('grid gap-x-6 gap-y-4', full ? 'grid-cols-2' : 'grid-cols-2')}>
+          <>
+          {color && <DimLegend dim={spec.color} datasets={usable} sets={sets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
+          <div className={cn('mt-2 grid gap-x-6 gap-y-4', full ? 'grid-cols-2' : 'grid-cols-2')}>
             {keys.map((k, i) => {
               const ds = usable.filter((d) => facet.of(d).includes(k));
               const vals = ds.map((d) => value(d)!).sort((a, b) => a - b);
@@ -554,11 +565,12 @@ function useViewBody(
               );
             })}
           </div>
+          </>
         );
       } else {
         chart = (
           <>
-            <DimLegend dim={spec.color} datasets={all} sets={sets} />
+            <DimLegend dim={spec.color} datasets={usable} sets={sets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />
             <Histogram datasets={usable} sets={sets} onChoose={onChoose} marks={marks} focus={focus} descriptor={spec.descriptor} value={value} unit={desc?.unit} log={log} domain={domain} bins={spec.bins} height={full ? 260 : 170} {...groupProps} />
           </>
         );
@@ -572,7 +584,7 @@ function useViewBody(
     case 'map': {
       const located = all.filter((d) => d.lon != null && d.lat != null);
       return {
-        chart: <WorldMap datasets={all} sets={sets} onChoose={onChoose} marks={marks} focus={focus} color={getDim(spec.color)} />,
+        chart: <WorldMap datasets={all} sets={sets} onChoose={onChoose} onHover={onHover} marks={marks} focus={focus} color={getDim(spec.color)} />,
         coverage: { shown: located.length, total, missing: [['without a location (local coordinates)', total - located.length]] },
         perSet: shownIn(new Set(located.map((d) => d.id))),
       };
@@ -740,6 +752,7 @@ function useViewBody(
             datasets={all}
             sets={scopeSets}
             onChoose={onChoose}
+            onHover={onHover}
             marks={marks}
             focus={focus}
             world={world}
@@ -769,6 +782,7 @@ function useViewBody(
               datasets={all}
               sets={sets}
               onChoose={onChoose}
+              onHover={onHover}
               marks={marks}
               focus={focus}
               x={{ id: spec.x, label: dx?.label ?? spec.x, unit: dx?.unit ?? '' }}
@@ -801,19 +815,30 @@ function noWorld(total: number, none: boolean): { chart: ReactNode; coverage: Co
   };
 }
 
-function DimLegend({ dim, datasets, sets }: { dim: DimKey | null; datasets: Dataset[]; sets: Evaluated[] }) {
+/** The colour legend of Bars and Histograms (the shared one), with the selections drawn on top. */
+function DimLegend({
+  dim,
+  datasets,
+  sets,
+  marks,
+  focus,
+  onChoose,
+  onHover,
+}: {
+  dim: DimKey | null;
+  datasets: Dataset[];
+  sets: Evaluated[];
+  marks: Mark[];
+  focus?: Rule;
+  onChoose: (c: Choice) => void;
+  onHover?: (rule: Rule | null) => void;
+}) {
   const d = dim ? getDim(dim) : null;
   const keys = d ? categories(d, datasets, 10) : [];
   if (!keys.length && !sets.length) return null;
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {d &&
-        keys.map((k, i) => (
-          <span key={k} className="inline-flex items-center gap-1.5">
-            <span className="inline-block size-2.5 rounded-sm" style={{ background: colorOf(d, k, i) }} />
-            {labelOf(d, k)}
-          </span>
-        ))}
+      {d && <ColorLegend color={d} keys={keys} datasets={datasets} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} shape="square" />}
       {sets.map((s) => (
         <span key={s.selection.id} className="inline-flex items-center gap-1.5">
           <span className="inline-block h-[3px] w-4 rounded" style={{ background: s.color }} />

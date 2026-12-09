@@ -45,6 +45,8 @@ export interface Inspect {
   /** Where it opens, in viewport pixels. */
   x: number;
   y: number;
+  /** The View it came from, left and right edges: it opens beside it rather than over the chart. */
+  beside?: { left: number; right: number };
   title: string;
   ids: number[];
   /** A chart's Datasets: the dropdown can pick them, as ⌘-click does. */
@@ -69,6 +71,10 @@ interface ExploreContext {
   /** Selections that are not paused: what every chart draws. */
   shown: Evaluated[];
   currentSnapshot: string | null;
+  /** The snapshot an opened link named that this server does not have; the page shows the current one instead. */
+  missingSnapshot: string | null;
+  /** The address of `path` with the whole state, snapshot included even when it is the current one: links that stay put. */
+  shareUrl: (path?: string) => string;
   loading: boolean;
   error: Error | null;
 
@@ -144,6 +150,7 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
   const [inspect, setInspect] = useState<Inspect | null>(null);
 
   const [lastSession, setLastSession] = useState<ViewState | null>(null);
+  const [missingSnapshot, setMissingSnapshot] = useState<string | null>(null);
 
   // The address is the state: start from its `s` parameter, or from nothing.
   useEffect(() => {
@@ -158,6 +165,12 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     const carried = decodeState(location.search);
     if (carried && known.has(carried.snapshot)) {
       setState({ ...fresh(carried.snapshot, location.pathname), ...carried, path: location.pathname });
+      return;
+    }
+    if (carried && current) {
+      // Its snapshot is gone from this server: keep the rest of the link, on the current data.
+      setMissingSnapshot(carried.snapshot);
+      setState({ ...fresh(current, location.pathname), ...carried, snapshot: current, path: location.pathname });
       return;
     }
     if (current) setState(fresh(current, location.pathname));
@@ -220,6 +233,7 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
     evaluated,
     shown,
     currentSnapshot: list.data?.current ?? null,
+    missingSnapshot,
     loading: list.isLoading || snap.isLoading || worldQ.isLoading || !state,
     error: (list.error as Error | null) ?? (snap.error as Error | null),
 
@@ -251,6 +265,10 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
         }
         return { ...s, selections, active };
       }),
+    shareUrl: (path) => {
+      const { path: _p, ...carried } = state ?? fresh(list.data?.current ?? '', '/');
+      return `${window.location.origin}${path ?? location.pathname}?s=${pack(JSON.stringify(carried))}`;
+    },
     addSelection: () =>
       update((s) => {
         const free = SELECTION_IDS.find((id) => !s.selections.some((x) => x.id === id));
@@ -303,7 +321,10 @@ export function ExploreProvider({ children }: { children: ReactNode }) {
       jump.current = s.path || '/';
       setState({ ...fresh(s.snapshot, s.path), ...s, path: jump.current });
     },
-    setSnapshot: (id) => update((s) => ({ ...s, snapshot: id })),
+    setSnapshot: (id) => {
+      setMissingSnapshot(null);
+      update((s) => ({ ...s, snapshot: id }));
+    },
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

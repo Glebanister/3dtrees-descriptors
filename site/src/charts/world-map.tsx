@@ -5,13 +5,13 @@ import type { Feature, FeatureCollection } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Hand, Maximize, Minus, Plus, SquareDashedMousePointer } from 'lucide-react';
 import type { Dataset } from '@/lib/types';
-import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
+import { categories, colorOf, type Dim } from '@/lib/dims';
 import { fmtCount } from '@/lib/format';
 import { LOCATION_LABEL, PLATFORM_LABEL } from '@/lib/meaning';
 import { isDark, useDark } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
-import { choice, localPoint, Tip, useWidth, type ChartProps, type Choice, type Mark, type TipState, MOD } from './common';
+import { choice, ColorLegend, litCategories, localPoint, Tip, useWidth, type ChartProps, type Choice, type Mark, type TipState, MOD } from './common';
 
 type Mode = 'pan' | 'select';
 type Box = [number, number, number, number];
@@ -43,7 +43,7 @@ const inBox = (d: Dataset, [w, s, e, n]: Box) => d.lon != null && d.lat != null 
  * buttons to zoom, drag to pan; a click opens a Dataset's card. ⌘-drag (or select mode) picks an area,
  * ⌘-click a Dataset.
  */
-export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = null }: ChartProps & { color: Dim | null; cells?: CellLayer | null }) {
+export function WorldMap({ datasets, sets, onChoose, onHover, marks = [], focus, color, cells = null }: ChartProps & { color: Dim | null; cells?: CellLayer | null }) {
   const { openCard } = useExplore();
   const colorKeys = useMemo(() => (color ? categories(color, datasets) : []), [color, datasets]);
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -66,10 +66,14 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = 
       const k = color?.of(d)[0];
       return k === undefined || !color ? GREY : colorOf(color, k, colorKeys.indexOf(k));
     };
+    const lit = litCategories(focus, color?.key);
     return {
       type: 'FeatureCollection',
       features: located.map((d) => {
         const set = sets.find((x) => x.members.has(d.id));
+        const k = color?.of(d)[0];
+        // A hovered legend entry: the other colours step back.
+        const off = !!lit && !(k !== undefined && lit.has(k));
         const approx = d.location_tier !== 'crs_verified_core';
         const c = fill(d);
         const dim = sets.length > 0 && !set;
@@ -80,18 +84,18 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = 
           properties: {
             id: d.id,
             fill: c,
-            fo: approx ? 0 : dim ? 0.25 : 0.9,
+            fo: approx ? 0 : off ? 0.08 : dim ? 0.25 : 0.9,
             r: set ? 4.6 : 3.6,
             // Over coverage cells, solid dots get a halo in the page colour so they stand off the shading.
             stroke: set ? set.color : halo && !approx ? halo : c,
             sw: set ? 2.2 : approx ? 1.4 : halo ? 1.2 : 0.6,
-            so: dim ? 0.35 : 1,
-            sort: set ? 1 : 0,
+            so: off ? 0.12 : dim ? 0.35 : 1,
+            sort: off ? -1 : set ? 1 : 0,
           },
         };
       }),
     };
-  }, [located, sets, color, colorKeys, halo]);
+  }, [located, sets, color, colorKeys, halo, focus]);
 
   const boxes = useMemo((): FeatureCollection => {
     const features: Feature[] = [];
@@ -328,12 +332,7 @@ export function WorldMap({ datasets, sets, onChoose, marks = [], color, cells = 
       {cells?.legend && <div className="mt-2 text-xs text-muted-foreground">{cells.legend}</div>}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {color && colorKeys.map((k, i) => (
-            <span key={k} className="inline-flex items-center gap-1.5">
-              <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(color, k, i) }} />
-              {labelOf(color, k)}
-            </span>
-          ))}
+          {color && <ColorLegend color={color} keys={colorKeys} datasets={located} marks={marks} focus={focus} onChoose={onChoose} onHover={onHover} />}
           {sets.map((x) => (
             <span key={x.selection.id} className="inline-flex items-center gap-1.5">
               <span className="inline-block size-3 rounded-full border-[2.5px]" style={{ borderColor: x.color }} />

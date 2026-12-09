@@ -353,8 +353,9 @@ function SnapshotChip() {
   );
 }
 
-/** The address already holds everything on screen; this copies it. */
+/** Copies the address with the whole state and its snapshot, so the link keeps showing this data. */
 function ShareLink() {
+  const { shareUrl } = useExplore();
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -362,7 +363,7 @@ function ShareLink() {
       variant="outline"
       title="Copy a link to this page as you see it: selections, settings and dashboard"
       onClick={() => {
-        copyText(window.location.href);
+        copyText(shareUrl());
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       }}
@@ -373,17 +374,34 @@ function ShareLink() {
   );
 }
 
+/**
+ * A link always opens the snapshot it names. When a newer one exists, or the named one is gone
+ * from this server, say so in one line.
+ */
 function SnapshotBanner() {
-  const { state, currentSnapshot, setSnapshot } = useExplore();
+  const { state, currentSnapshot, missingSnapshot, setSnapshot } = useExplore();
   const list = useSnapshotList();
-  if (!state || !currentSnapshot || state.snapshot === currentSnapshot) return null;
-  const newest = list.data?.snapshots.find((s) => s.id === currentSnapshot);
+  if (!state || !currentSnapshot) return null;
+  if (missingSnapshot)
+    return (
+      <div role="status" className="flex items-center gap-3 border-b bg-amber-500/10 px-6 py-1.5 text-xs">
+        This link names snapshot <span className="font-mono">{missingSnapshot}</span>, which this server no longer has. Showing the current snapshot,{' '}
+        <span className="font-mono">{currentSnapshot}</span>, instead.
+      </div>
+    );
+  if (state.snapshot === currentSnapshot) return null;
+  const at = (id: string) => list.data?.snapshots.find((s) => s.id === id);
+  const shown = at(state.snapshot);
+  const newest = at(currentSnapshot);
+  if (shown && newest && newest.created_at <= shown.created_at) return null; // an older snapshot is current; nothing newer to offer
   return (
-    <div className="flex items-center gap-3 border-b bg-amber-500/10 px-6 py-2 text-sm">
-      This view shows the data of {state.snapshot}. Newer data exists ({newest ? fmtCount(newest.dataset_count) : '?'} Datasets,{' '}
-      {currentSnapshot}).
-      <Button size="sm" variant="outline" onClick={() => setSnapshot(currentSnapshot)}>
-        Open this view with it
+    <div role="status" className="flex items-center gap-3 border-b bg-amber-500/10 px-6 py-1.5 text-xs">
+      <span>
+        Showing snapshot <span className="font-mono">{state.snapshot}</span>, as the link says. A newer snapshot exists:{' '}
+        <span className="font-mono">{currentSnapshot}</span>, {newest ? fmtCount(newest.dataset_count) : '?'} Datasets.
+      </span>
+      <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => setSnapshot(currentSnapshot)}>
+        Open with the newer data
       </Button>
     </div>
   );

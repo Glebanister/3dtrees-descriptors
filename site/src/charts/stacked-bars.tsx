@@ -3,7 +3,7 @@ import { categories, colorOf, labelOf, type Dim } from '@/lib/dims';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
 import { SELECTION_IDS } from '@/lib/selection';
 import type { Dataset } from '@/lib/types';
-import { choice, localPoint, PICK_HINT, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
+import { choice, litCategories, litOpacity, localPoint, PICK_HINT, SetCounts, Tip, useWidth, type ChartProps, type TipState } from './common';
 
 interface Props extends ChartProps {
   rows: Dim;
@@ -25,6 +25,7 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows,
   const [tip, setTip] = useState<TipState | null>(null);
   const rowKeys = categories(rows, datasets, top);
   const colorKeys = color ? categories(color, datasets) : [''];
+  const lit = litCategories(focus, color?.key);
   const sum = (ds: Dataset[]) => ds.reduce((a, d) => a + measure(d), 0);
   const inRow = (r: string) => datasets.filter((d) => rows.of(d).includes(r));
   const totals = rowKeys.map((r) => sum(inRow(r)));
@@ -71,6 +72,9 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows,
               return { ck, ci, seg, sx, w };
             });
             const rings = marks.flatMap((mk) => {
+              // A legend pick: every segment of that colour.
+              if (mk.rule.type === 'cats' && color && mk.rule.dim === color.key)
+                return segs.filter((g) => g.w > 0 && (mk.rule as { values: string[] }).values.includes(g.ck)).map((g) => ({ color: mk.color, k: SELECTION_IDS.indexOf(mk.selection), x: g.sx, w: g.w }));
               if (mk.rule.type === 'cats' && mk.rule.dim === rows.key && mk.rule.values.includes(r)) return [{ color: mk.color, k: SELECTION_IDS.indexOf(mk.selection), x: labelWidth, w: total * scale }];
               if (mk.rule.type === 'cells' && mk.rule.rows === rows.key && color && mk.rule.cols === color.key)
                 return segs.filter((g) => g.w > 0 && (mk.rule as { cells: [string, string][] }).cells.some(([a, c]) => a === r && c === g.ck)).map((g) => ({ color: mk.color, k: SELECTION_IDS.indexOf(mk.selection), x: g.sx, w: g.w }));
@@ -100,7 +104,9 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows,
                       height={18}
                       fill={color ? colorOf(color, ck, ci) : BASE}
                       opacity={
-                        (focus?.type === 'cats' && focus.dim === rows.key && focus.values.includes(r)) ||
+                        lit
+                          ? litOpacity(lit, ck, 1)
+                          : (focus?.type === 'cats' && focus.dim === rows.key && focus.values.includes(r)) ||
                         (focus?.type === 'cells' && focus.rows === rows.key && focus.cells.some(([a, c]) => a === r && (!color || c === ck)))
                           ? 1
                           : sets.length
@@ -121,6 +127,7 @@ export function StackedBars({ datasets, sets, onChoose, marks = [], focus, rows,
                           : rowPick(e)
                       }
                       onMouseMove={(e) => rowTip(e, color ? `${label} · ${labelOf(color, ck)}` : label, seg)}
+                      onMouseLeave={() => setTip(null)}
                     />
                   );
                 })}

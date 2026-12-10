@@ -56,6 +56,14 @@ Ayushi's packages are read-only: every output goes under `/mnt/data/3dtrees/expl
   rebuilt from `3dtrees download <id> --asset 'point-cloud-with-predictions-*'` and
   `python3 snapshots/repair_package.py <original package> repaired/<id>`.
 
+- Other Methods' segmentations: Ayushi's packages carry SegmentAnyTree (and ForestMamba in 756), never
+  RayCloudTools. The point clouds with predictions (all Methods) plus RayCloudTools tree metrics and
+  terrain model for the 583 Datasets that miss one are on the NAS under
+  `/mnt/gsdata/projects/3dtrees/explore/predictions/<id>/`, fetched from the read-only S3 products
+  bucket (profile `3dtrees-read`, keys matched to STAC assets by size) with
+  `python3 snapshots/fetch_s3.py predictions-583.tsv <out> --aws ~/.venvs/aws/bin/aws`.
+  The S3 credentials are removed from geos after the run; a rerun needs them again.
+
 ## Add derived descriptors
 
 After merging values: the tree count ratio between the Methods.

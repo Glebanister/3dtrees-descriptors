@@ -209,7 +209,7 @@ function TopicsRail() {
                 <div className="mb-0.5 flex items-center gap-1.5 px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
                   <Icon className="size-3.5" /> {KIND_LABEL[k]}
                 </div>
-                {PRESETS.filter((p) => p.spec.kind === k).map((p) => (
+                {PRESETS.filter((p) => p.spec.kind === k && !p.retired).map((p) => (
                   <NavLink key={p.id} to={`/view/${encodeURIComponent(`p:${p.id}`)}`} className={railLink}>
                     <span className="truncate pl-5">{p.short}</span>
                     {state?.specs[`p:${p.id}`] && !sameSpec(state.specs[`p:${p.id}`], p.spec) && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500" title="You changed this example" />}

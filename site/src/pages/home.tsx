@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Shuffle } from 'lucide-react';
 import { useSnapshotList } from '@/lib/data';
-import { fmtCompact, fmtCount, pct } from '@/lib/format';
+import { fmtCompact, fmtCount } from '@/lib/format';
+import { getDim } from '@/lib/dims';
+import type { Dataset } from '@/lib/types';
 import { METHODS } from '@/lib/meaning';
 import { findOutliers } from '@/lib/quality';
 import { AGREEMENT, KIND_LABEL, PRESETS } from '@/lib/spec';
@@ -30,69 +32,93 @@ export function HomePage() {
     return { points, tls, both, noLoc, approx, outliers, flagged };
   }, [all, descriptors]);
 
-  const groupsBy = (key: (d: (typeof all)[number]) => string | null) => {
-    const m = new Map<string, number>();
-    for (const d of all) {
-      const k = key(d);
-      if (k) m.set(k, (m.get(k) ?? 0) + 1);
-    }
-    return [...m.values()].sort((x, y) => y - x);
-  };
-  const top10 = groupsBy((d) => d.collection)
-    .slice(0, 10)
-    .reduce((x, y) => x + y, 0);
-  const dens = all
-    .filter((d) => d.platform === 'TLS' && d.values.point_density_m2)
-    .map((d) => d.values.point_density_m2!)
-    .sort((x, y) => x - y);
-  const densU = all
-    .filter((d) => d.platform === 'ULS' && d.values.point_density_m2)
-    .map((d) => d.values.point_density_m2!)
-    .sort((x, y) => x - y);
-  const ratio = dens.length && densU.length ? dens[dens.length >> 1] / densU[densU.length >> 1] : null;
-
   /** A share with one decimal when small, so 1.4% does not read as 1%. */
   const share = (x: number) => (x > 0 && x < 0.1 ? `${(100 * x).toFixed(1)}%` : `${Math.round(100 * x)}%`);
-  /** The bin (or bin pair) with the largest world share minus ours. */
-  const worldGap = (vars: string[]) => {
-    if (!world) return null;
-    const w = worldShares(world, vars);
-    const { shares } = ourShares(all, vars, () => 1);
-    let best: [string, number, number] | null = null;
-    for (const [k, ws] of w) {
-      const os = shares.get(k) ?? 0;
-      if (!best || ws - os > best[1] - best[2]) best = [k, ws, os];
+  const med = (xs: number[]) => {
+    const v = [...xs].sort((x, y) => x - y);
+    return v.length ? v[v.length >> 1] : NaN;
+  };
+
+  const facts = useMemo(() => {
+    // Independence: Collections are campaigns; Datasets without one count as their own.
+    const byColl = new Map<string, number>();
+    for (const d of all) {
+      const k = d.collection ?? `#${d.id}`;
+      byColl.set(k, (byColl.get(k) ?? 0) + 1);
     }
-    return (
-      best && {
-        bin: best[0].replace(/ \| /g, ', '),
-        world: share(best[1]),
-        ours: share(best[2]),
+    const sizes = [...byColl.values()].sort((x, y) => y - x);
+    const n = all.length || 1;
+    const named = [...byColl.keys()].filter((k) => !k.startsWith('#')).length;
+    const effective = 1 / sizes.reduce((acc, c) => acc + (c / n) ** 2, 0);
+    const top10 = sizes.slice(0, 10).reduce((x, y) => x + y, 0) / n;
+
+    // Location check: how much of it is one Collection.
+    const suspect = all.filter((d) => d.reference?.location_check === 'suspect');
+    const flagsBy = new Map<string, Dataset[]>();
+    for (const d of suspect) if (d.collection) flagsBy.set(d.collection, [...(flagsBy.get(d.collection) ?? []), d]);
+    const worst = [...flagsBy].sort((x, y) => y[1].length - x[1].length)[0];
+    const failRate = (tier: string, skip?: string) => {
+      const ds = all.filter((d) => d.location_tier === tier && d.reference?.location_check && d.collection !== skip);
+      return ds.length ? ds.filter((d) => d.reference?.location_check === 'suspect').length / ds.length : NaN;
+    };
+    const flags = worst && {
+      share: worst[1].length / suspect.length,
+      lidar: med(worst[1].map((d) => d.values.lidar_canopy_height_p95).filter((v): v is number => v != null)),
+      map: med(worst[1].map((d) => d.values.map_canopy_height_p95).filter((v): v is number => v != null)),
+      approx: failRate('location_only', worst[0]),
+      verified: failRate('crs_verified_core', worst[0]),
+    };
+
+    // Method agreement: share of its variance between Collections (those with 5+ Datasets) and between platforms.
+    const withF1 = all.filter((d) => d.values[AGREEMENT] != null && d.collection);
+    const counts = new Map<string, number>();
+    for (const d of withF1) counts.set(d.collection!, (counts.get(d.collection!) ?? 0) + 1);
+    const big = withF1.filter((d) => counts.get(d.collection!)! >= 5);
+    const explained = (key: (d: Dataset) => string) => {
+      const groups = new Map<string, number[]>();
+      for (const d of big) groups.set(key(d), [...(groups.get(key(d)) ?? []), d.values[AGREEMENT]!]);
+      const mean = big.reduce((acc, d) => acc + d.values[AGREEMENT]!, 0) / (big.length || 1);
+      let tot = 0;
+      let within = 0;
+      for (const vs of groups.values()) {
+        const m = vs.reduce((x, y) => x + y, 0) / vs.length;
+        for (const v of vs) {
+          tot += (v - mean) ** 2;
+          within += (v - m) ** 2;
+        }
       }
+      return tot ? 1 - within / tot : NaN;
+    };
+    const agreement = big.length > 50 && { collection: explained((d) => d.collection!), platform: explained((d) => d.platform) };
+
+    // The canopy height map against LiDAR, where the location checks out.
+    const ok = all.filter((d) => d.reference?.location_check === 'ok');
+    const gap = (lo: number, hi: number) =>
+      med(
+        ok
+          .filter((d) => d.values.lidar_canopy_height_p95! >= lo && d.values.lidar_canopy_height_p95! < hi && d.values.map_canopy_height_p95 != null)
+          .map((d) => d.values.map_canopy_height_p95! - d.values.lidar_canopy_height_p95!),
+      );
+    const eth = { short: gap(0, 20), tall: gap(40, Infinity) };
+
+    // RayCloudTools against SegmentAnyTree, per platform.
+    const rct = Object.fromEntries(
+      ['TLS', 'ULS', 'MLS'].map((p) => [
+        p,
+        med(all.filter((d) => d.platform === p).map((d) => d.values['tree_match_f1[segmentanytree-raycloudtools]']).filter((v): v is number => v != null)),
+      ]),
     );
-  };
-  /** The bin with the largest share of ours minus the world's: what we over-sample. */
-  const worldOver = (vars: string[]) => {
-    if (!world) return null;
-    const w = worldShares(world, vars);
-    const { shares } = ourShares(all, vars, () => 1);
-    let best: [string, number, number] | null = null;
-    for (const [k, os] of shares) {
-      const ws = w.get(k) ?? 0;
-      if (!best || os - ws > best[2] - best[1]) best = [k, ws, os];
+
+    // Repeat scans at the same place.
+    const rv = getDim('revisit');
+    const repeat = { years: 0, platforms: 0 };
+    for (const d of all) {
+      const c = rv.of(d)[0];
+      if (c === 'years' || c === 'both') repeat.years++;
+      if (c === 'platforms' || c === 'both') repeat.platforms++;
     }
-    return best && { bin: best[0], world: share(best[1]), ours: share(best[2]) };
-  };
-  const gapLine = (vars: string[], fallback: string) => {
-    const g = worldGap(vars);
-    return g ? `${g.bin}: ${g.world} of the world’s forest, ${g.ours} of ours` : fallback;
-  };
-  const suspect = all.filter((d) => d.reference?.location_check === 'suspect').length;
-  const checked = all.filter((d) => d.reference?.location_check).length;
-  const f1 = all
-    .map((d) => d.values[AGREEMENT])
-    .filter((v): v is number => v != null)
-    .sort((x, y) => x - y);
+    return { named, effective, top10, flags, agreement, eth, rct, repeat };
+  }, [all]);
 
   /** AlphaEarth forest types with world forest but no Dataset of ours. */
   const missingTypes = (() => {
@@ -111,6 +137,8 @@ export function HomePage() {
     };
   })();
   const covered = world?.alphaearth?.world_covered_share;
+  const m = (v: number) => `${v > 0 ? '+' : '−'}${Math.abs(Math.round(v))} m`;
+  const { flags, agreement, eth, rct, repeat } = facts;
 
   /** A headline per featured example: what you would learn first. Computed from the data, so it follows the snapshot. */
   const HEADLINE: Record<string, string> = {
@@ -121,24 +149,21 @@ export function HomePage() {
     'world-alphaearth-type': missingTypes
       ? `2 of ${missingTypes.of} forest types hold ${share(missingTypes.topOurs)} of our Datasets but ${share(missingTypes.topWorld)} of the world’s forest; ${missingTypes.n} types (${share(missingTypes.world)}) have none`
       : 'Forest types from space',
-    'world-region': (() => {
-      const o = worldOver(['region']);
-      const g = worldGap(['region']);
-      return o && g
-        ? `${o.bin}: ${o.ours} of ours, ${o.world} of the world’s forest. ${g.bin}: ${g.ours} vs ${g.world}`
-        : 'Regions vs world forest';
-    })(),
-    'world-biome': gapLine(['biome'], 'Biomes vs world forest'),
-    'world-climate': gapLine(['temp_mean_c'], 'Climate vs world forest').replace(/^([^:]+):/, '$1 °C:'),
-    'gaps-biome-height': gapLine(['biome', 'canopy_height'], 'Largest gaps').replace(/, ([^,]+): /, ', $1 m tall: '),
-    'location-check': checked
-      ? `${fmtCount(suspect)} Datasets (${pct(suspect, checked)}) disagree with the canopy height map at their location`
-      : 'LiDAR vs map',
-    'method-agreement': f1.length
-      ? `Median F1 ${f1[f1.length >> 1].toFixed(2)}; ${pct(f1.filter((v) => v < 0.5).length, f1.length)} below 0.5`
-      : 'Method agreement',
-    density: ratio ? `TLS ${Math.round(ratio)}× denser than ULS` : 'Density by platform',
-    campaigns: `10 campaigns hold ${pct(top10, all.length)}`,
+    campaigns: `${fmtCount(all.length)} Datasets from ${fmtCount(facts.named)} Collections weigh like ${Math.round(facts.effective)} equal ones; the 10 largest hold ${share(facts.top10)}`,
+    'location-check-campaigns': flags
+      ? `One Collection makes ${share(flags.share)} of the height flags: LiDAR canopy ${Math.round(flags.lidar)} m where the map says ${Math.round(flags.map)} m. Without it, approximate locations fail ${share(flags.approx)}, verified ${share(flags.verified)}`
+      : 'Location check per Collection',
+    'agreement-campaigns': agreement
+      ? `The Collection explains ${share(agreement.collection)} of the spread in Method agreement; the platform ${share(agreement.platform)}`
+      : 'Method agreement per Collection',
+    'canopy-agreement':
+      Number.isFinite(eth.short) && Number.isFinite(eth.tall)
+        ? `The world canopy map flattens forests: ${m(eth.short)} on forest under 20 m, ${m(eth.tall)} on forest over 40 m`
+        : 'Canopy height: LiDAR vs map',
+    'rct-agreement': Number.isFinite(rct.TLS)
+      ? `RayCloudTools finds SegmentAnyTree’s trees on TLS (F1 ${rct.TLS.toFixed(2)}), barely on drone (${rct.ULS.toFixed(2)}) or mobile scans (${rct.MLS.toFixed(2)})`
+      : 'RayCloudTools vs the learned Methods',
+    revisits: `${fmtCount(repeat.years)} Datasets have a scan of the same spot from another year, ${fmtCount(repeat.platforms)} from another platform: time series and paired scans nobody has used yet`,
   };
   const hot = PRESETS.filter((p) => p.hot).sort((a, b) => a.hot! - b.hot!);
   const coming = [

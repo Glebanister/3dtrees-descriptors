@@ -42,6 +42,8 @@ export interface Preset {
   try?: string[];
   /** Featured on Home, in this order (1 first). */
   hot?: number;
+  /** Off the examples list (superseded); kept so links to it still open. */
+  retired?: boolean;
   spec: ChartSpec;
 }
 
@@ -61,6 +63,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'platform-methods',
+    retired: true,
     short: 'Platform × Method outputs',
     title: 'Which platforms have Method outputs?',
     howToRead: 'Each cell counts Datasets of one platform with one combination of Method outputs.',
@@ -119,12 +122,12 @@ export const PRESETS: Preset[] = [
     howToRead: 'Tree-matching F1 between SegmentAnyTree and ForestMamba on the same points, stacked by platform. 1 = the same trees; 0 = none in common.',
     example:
       'If the Methods count about as many trees per hectare but the F1 sits near 0.5, they agree on how many trees there are, not on which points belong to which tree. Tree-level descriptors then depend on the Method you pick.',
-    try: ['Select F1 below 0.3: which platforms and campaigns are they?', 'Compare with the stem-density scatter: do the low-F1 Datasets also disagree on counts?'],
-    hot: 7,
+    try: ['Select F1 below 0.3: which platforms and campaigns are they?', 'Compare with Tree counts: do the low-F1 Datasets also disagree on counts?'],
     spec: { kind: 'histogram', descriptor: AGREEMENT, color: 'platform', facet: null, log: false, bins: 20 },
   },
   {
     id: 'agreement-platform',
+    retired: true,
     short: 'Method agreement per platform',
     title: 'Is Method agreement a platform effect?',
     howToRead: 'Tree-matching F1 between SegmentAnyTree and ForestMamba, one histogram per platform. Compare where each platform peaks.',
@@ -139,12 +142,13 @@ export const PRESETS: Preset[] = [
     title: 'Do the Methods agree more on denser scans?',
     howToRead: 'Each dot is a Dataset: point density per square metre of footprint (log axis) against tree-matching F1 between SegmentAnyTree and ForestMamba.',
     example:
-      'If F1 climbs from about 0.3 below 100 pts/m² to about 0.7 above 5,000, disagreement is mostly a sparse-data problem. A flat cloud means density does not explain it: look at canopy height or forest type instead.',
-    try: ['Set X to canopy height p95: do the Methods struggle in tall forest?', 'Set X to stem density: do crowded plots agree less?'],
+      'Across the Catalog, denser scans agree a little more. Within one campaign they do not: the slope comes from which campaigns are dense, not from density itself. Pick one Collection in a selection and the trend goes flat.',
+    try: ['Make a selection of one large Collection: is there any slope left?', 'Set X to stem density: the one descriptor whose link survives within campaigns.'],
     spec: { kind: 'scatter', x: 'point_density_m2', y: AGREEMENT, color: 'platform', logX: true, logY: false, diagonal: false },
   },
   {
     id: 'methods-stems',
+    retired: true,
     short: 'Stem density: SegmentAnyTree vs ForestMamba',
     title: 'Do the Methods count the same number of trees?',
     howToRead: 'Trees per hectare of footprint from each Method, on log axes. Points on the dashed line agree.',
@@ -170,8 +174,9 @@ export const PRESETS: Preset[] = [
     howToRead:
       'Each dot is a Dataset with all three Methods: tree-matching F1 of SegmentAnyTree against RayCloudTools (x) and against ForestMamba (y). Points on the dashed line: both match SegmentAnyTree equally well.',
     example:
-      'Dots above the line are Datasets where the two learned Methods agree with each other but RayCloudTools cuts the trees its own way, often sparse drone scans where a geometric tree model has little to work with.',
+      'Dots above the line are Datasets where the two learned Methods agree with each other but RayCloudTools cuts the trees its own way. Colour by platform: on TLS the dots reach the line, on drone and mobile scans they pile up near 0 on x. A geometric tree model needs stems seen from below.',
     try: ['Use the pair arrows to see ForestMamba vs RayCloudTools too', 'Select the dots near 0 on x: what do the Datasets look like?'],
+    hot: 7,
     spec: { kind: 'scatter', x: 'tree_match_f1[segmentanytree-raycloudtools]', y: AGREEMENT, color: 'platform', logX: false, logY: false, diagonal: true },
   },
   {
@@ -213,8 +218,9 @@ export const PRESETS: Preset[] = [
     howToRead:
       'Each dot is a Dataset: canopy height p95 (mean of LiDAR and the ETH map) against LiDAR minus the map, in metres. Dashed: the same height. Solid: the typical gap. Dotted: the range 95% of Datasets fall in.',
     example:
-      'A solid line just below 0 means LiDAR reads slightly lower than the map overall. A gap that changes with height means one of them saturates or smooths tall forest; Datasets tens of metres above the map are stray points, a wrong height datum or a wrong location, not giant trees.',
-    try: ['Colour by location check: are the far points the suspect ones?', 'Select ULS and TLS: does the gap depend on the platform?'],
+      'The gap falls with height: the map reads short forest several metres too tall and the tallest forest several metres too short, as a 10 m satellite model trained towards the average does. Datasets tens of metres above the map are stray points, a missing ground or a wrong location, not giant trees.',
+    try: ['Select LiDAR above 40 m: how far below does the map read?', 'Select ULS and TLS: does the gap depend on the platform?'],
+    hot: 6,
     spec: { kind: 'agreement', a: 'lidar_canopy_height_p95', b: 'map_canopy_height_p95', ratio: false, color: 'location_check' },
   },
   {
@@ -249,12 +255,23 @@ export const PRESETS: Preset[] = [
     id: 'campaigns',
     short: 'Largest campaigns',
     title: 'Which campaigns dominate?',
-    howToRead: 'The largest collections by Dataset count, coloured by platform.',
+    howToRead: 'The largest Collections by Dataset count, coloured by platform. Collections without a name show their id and first author.',
     example:
-      'If one collection holds 200 Datasets, those Datasets are not independent: same site, sensor and team. Counting them as 200 forests overstates how varied the Catalog is.',
-    try: ['Which campaigns would dominate a training set picked at random?'],
-    hot: 8,
+      'If one Collection holds 200 Datasets, those Datasets are not independent: same site, sensor and team. Counting them as 200 forests overstates how varied the Catalog is. Split train and test by Collection, not by Dataset.',
+    try: ['Which campaigns would dominate a training set picked at random?', 'Count by area: do the big drone campaigns take over?'],
+    hot: 3,
     spec: { kind: 'bars', rows: 'collection', color: 'platform', measure: 'count', normalize: false, top: 15 },
+  },
+  {
+    id: 'location-check-campaigns',
+    short: 'Location check per Collection',
+    title: 'Which campaigns fail the location check?',
+    howToRead: 'The largest Collections by Dataset count, coloured by whether LiDAR and map canopy heights agree at the recorded location.',
+    example:
+      'A Collection that is almost all orange is one problem repeated, not many: a shared CRS mistake or a height step that failed for the whole campaign. Fix it once at the source. Scattered orange in a mostly green Collection is the honest kind: gaps, edges, young stands.',
+    try: ['Pick the orange part of the top Collection: what canopy heights does the LiDAR give, and what forest is it?', 'Switch the colour to location quality: are approximate locations to blame?'],
+    hot: 4,
+    spec: { kind: 'bars', rows: 'collection', color: 'location_check', measure: 'count', normalize: false, top: 15 },
   },
   {
     id: 'countries',
@@ -278,6 +295,17 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'bars', rows: 'ref:biome', color: 'bin:tree_match_f1[segmentanytree-forestmamba]', measure: 'count', normalize: true, top: 15 },
   },
   {
+    id: 'agreement-campaigns',
+    short: 'Method agreement per Collection',
+    title: 'Is Method agreement a property of the campaign?',
+    howToRead: 'Datasets with SegmentAnyTree and ForestMamba, per Collection, split into five equal-sized bins of tree-matching F1. Each bar sums to 100%.',
+    example:
+      'Bars that are almost one colour mean every plot of that campaign gets about the same F1: the sensor, the scan pattern and the forest of the campaign decide agreement, more than any single plot. A Method benchmark that leaves out one campaign tests a different Catalog.',
+    try: ['Switch the rows to platform: is the platform split as sharp as the campaign split?', 'Pick the lowest-F1 Collections for A: what do they share on the map and in point density?'],
+    hot: 5,
+    spec: { kind: 'bars', rows: 'collection', color: 'bin:tree_match_f1[segmentanytree-forestmamba]', measure: 'count', normalize: true, top: 20 },
+  },
+  {
     id: 'methods',
     short: 'Method outputs per platform',
     title: 'Which Datasets have Method outputs?',
@@ -288,6 +316,7 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'audit',
+    retired: true,
     short: 'Audit grade per platform',
     title: 'Which Datasets were audited?',
     howToRead: 'Per platform: the audit grade, as shares of the platform.',
@@ -355,7 +384,6 @@ export const PRESETS: Preset[] = [
     example:
       'If tropical moist broadleaf forest is 40% of the world’s forest but 3% of our Datasets (×0.08), a model trained on the Catalog has barely seen the forest type that holds most of the world’s trees. World forest = Hansen tree cover 2000 ≥ 30%, sampled by area.',
     try: ['Count by area: do the big drone scans fill the gaps?', 'Select verified locations only: does the picture hold?'],
-    hot: 4,
     spec: { kind: 'world', variable: 'ref:biome', measure: 'count', top: 16 },
   },
   {
@@ -381,7 +409,6 @@ export const PRESETS: Preset[] = [
     title: 'Which parts of the world are missing?',
     howToRead: 'World regions (LSIB): their share of the world’s forest against ours.',
     example: 'Regions with a long bar to the left, or “none” in the ratio column, are forests we have barely or never scanned.',
-    hot: 3,
     spec: { kind: 'world', variable: 'ref:region', measure: 'count', top: 16 },
   },
   {
@@ -391,7 +418,6 @@ export const PRESETS: Preset[] = [
     howToRead: 'Biome and canopy-height pairs ranked by how much more of the world’s forest they hold than of our Datasets.',
     example: 'The top row is the largest piece of the world’s forest we under-sample. “0%” in red means we have no Dataset there at all.',
     try: ['Rank against a selection, e.g. ULS only.', 'Pair the biome with temperature or elevation instead.'],
-    hot: 5,
     spec: { kind: 'gaps', rows: 'ref:biome', cols: 'ref:canopy_height', measure: 'count', limit: 25 },
   },
   {
@@ -400,9 +426,8 @@ export const PRESETS: Preset[] = [
     title: 'Is each Dataset where it says it is?',
     howToRead: 'LiDAR canopy height p95 against the ETH map at the recorded location. Points far from the dashed line disagree.',
     example:
-      'A plot whose LiDAR says 35 m while the map says 2 m at its coordinates is probably not there: a wrong CRS, swapped coordinates or an approximate location. The flag needs both 10 m and a factor 2 of difference. Small plots in a patchy landscape can disagree honestly.',
-    try: ['Colour by location quality: are the disagreeing ones mostly approximate?'],
-    hot: 6,
+      'A plot whose LiDAR says 35 m while the map says 2 m at its coordinates is probably not there: a wrong CRS, swapped coordinates or an approximate location. LiDAR far above the map in open woodland is more often a broken height (no ground, stray points). The flag needs both 10 m and a factor 2 of difference. Young plantations and tree-diversity experiments disagree honestly: the map sees the older forest around them.',
+    try: ['Colour by Collection: is it one campaign?', 'Colour by location quality: are the disagreeing ones mostly approximate?'],
     spec: { kind: 'scatter', x: 'map_canopy_height_p95', y: 'lidar_canopy_height_p95', color: 'location_check', logX: false, logY: false, diagonal: true },
   },
   {
@@ -444,6 +469,17 @@ export const PRESETS: Preset[] = [
     howToRead: 'Located Datasets coloured by the LiDAR vs map canopy height check.',
     example: 'A cluster of disagreeing Datasets in one campaign usually means one wrong CRS for the whole campaign; scattered ones are more often noisy scans.',
     spec: { kind: 'map', color: 'location_check' },
+  },
+  {
+    id: 'revisits',
+    short: 'Where, by repeat scans',
+    title: 'Which places were scanned more than once?',
+    howToRead: 'Located Datasets coloured by whether another Dataset lies within 100 m: scanned in another year, from another platform, or both. Verified locations only.',
+    example:
+      'Blue points are time series: the same trees in different years, for growth, mortality or change detection. Orange points are pairs of platforms over the same trees: drone against terrestrial, the cleanest test of how much a Method depends on the scanner.',
+    try: ['Select the orange points: which Methods do they have, and how well do the Methods agree there?', 'Colour the year histogram by this: how far apart are the repeats?'],
+    hot: 8,
+    spec: { kind: 'map', color: 'revisit' },
   },
 ];
 

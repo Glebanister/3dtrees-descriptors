@@ -67,6 +67,12 @@ const many = (v: string[] | undefined | null): string[] => v ?? [];
 
 type Base = Omit<Dim, 'key'>;
 
+/** Distance within which two Datasets count as the same place for `revisit`. */
+export const REVISIT_M = 100;
+/** Dataset id -> revisit category; filled when a snapshot loads. */
+const REVISIT = new Map<number, string>();
+
+
 const BASE: Record<string, Base> = {
   // Acquisition
   platform: {
@@ -185,6 +191,23 @@ const BASE: Record<string, Base> = {
     colors: { ok: '#009E73', suspect: '#D55E00' },
     help: 'LiDAR canopy height p95 vs the ETH canopy height map at the same place. They disagree when they differ by more than 10 m and a factor 2: the location may be wrong, or the scan has stray points.',
   },
+  revisit: {
+    label: 'Scanned again',
+    group: 'Place',
+    of: (d) => one(REVISIT.get(d.id)),
+    missing: 'without a verified location',
+    order: ['both', 'years', 'platforms', 'neighbours', 'alone'],
+    labels: {
+      both: 'Other years and platforms',
+      years: 'Other years',
+      platforms: 'Other platforms',
+      neighbours: 'Only same year and platform',
+      alone: 'No other Dataset there',
+    },
+    colors: { both: '#CC79A7', years: '#0072B2', platforms: '#E69F00', neighbours: '#94a3b8', alone: '#e2e8f0' },
+    help: `Other Datasets within ${REVISIT_M} m (verified locations only): scanned in another year (a time series), from another platform (a paired scan), or neither.`,
+    keywords: 'repeat revisit time series change paired same plot',
+  },
   tag: {
     label: 'Audit tag',
     group: 'Methods and audit',
@@ -275,8 +298,59 @@ function makeRefDims(world: WorldTable | null | undefined) {
   }
 }
 
+/** Other Datasets at the same place (verified locations only): other years, other platforms. */
+function computeRevisits(all: Dataset[]) {
+  REVISIT.clear();
+  const pts = all
+    .filter((d) => d.location_tier === 'crs_verified_core' && d.lat != null && d.lon != null)
+    .map((d) => ({ d, lat: (d.lat! * Math.PI) / 180, lon: (d.lon! * Math.PI) / 180 }))
+    .sort((a, b) => a.lat - b.lat);
+  const dLat = REVISIT_M / 6371000;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    let near = false;
+    let years = false;
+    let platforms = false;
+    for (const step of [-1, 1]) {
+      for (let j = i + step; j >= 0 && j < pts.length && Math.abs(pts[j].lat - a.lat) < dLat; j += step) {
+        const b = pts[j];
+        const dx = (b.lon - a.lon) * Math.cos((a.lat + b.lat) / 2);
+        if (Math.hypot(dx, b.lat - a.lat) >= dLat) continue;
+        near = true;
+        const ya = a.d.values.acquisition_year;
+        const yb = b.d.values.acquisition_year;
+        if (ya != null && yb != null && ya !== yb) years = true;
+        if (a.d.platform !== b.d.platform && a.d.platform !== 'unknown' && b.d.platform !== 'unknown') platforms = true;
+      }
+    }
+    REVISIT.set(a.d.id, years && platforms ? 'both' : years ? 'years' : platforms ? 'platforms' : near ? 'neighbours' : 'alone');
+  }
+}
+
+/**
+ * Many Datasets carry a collection id but no collection name (the name is on some of the
+ * collection's Datasets, or none). Without this they fall out of every per-collection chart.
+ */
+function fillCollections(all: Dataset[]) {
+  const names = new Map<number, string>();
+  for (const d of all) if (d.collection && d.collection_id != null) names.set(d.collection_id, d.collection);
+  for (const d of all) {
+    if (d.collection || d.collection_id == null) continue;
+    let name = names.get(d.collection_id);
+    if (!name) {
+      const first = (d.authors ?? '').split(',')[0].trim().split(/\s+/).pop();
+      const more = (d.authors ?? '').includes(',') ? ' et al.' : '';
+      name = `Collection ${d.collection_id}${first ? ` (${first}${more})` : ''}`;
+      names.set(d.collection_id, name);
+    }
+    d.collection = name;
+  }
+}
+
 /** Build the descriptor bins and reference dims for a snapshot. Called when a snapshot loads. */
 export function setupDims(all: Dataset[], descriptors: DescriptorDef[], world?: WorldTable | null) {
+  fillCollections(all);
+  computeRevisits(all);
   BINS = {};
   BIN_ORDER = [];
   makeRefDims(world);

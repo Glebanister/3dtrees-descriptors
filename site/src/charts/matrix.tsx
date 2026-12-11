@@ -27,8 +27,8 @@ export function Matrix({ datasets, sets, onChoose, marks = [], focus, rows, cols
         <tr>
           <th className="w-40" />
           {colKeys.map((c) => (
-            <th key={c} className="pb-1 text-center text-xs font-medium text-muted-foreground">
-              {labelOf(cols, c)}
+            <th key={c} title={labelOf(cols, c)} className="pb-1 text-center text-xs font-medium text-muted-foreground">
+              {cols.short?.[c] ?? labelOf(cols, c)}
             </th>
           ))}
           <th className="w-20 pb-1 text-right text-xs font-medium text-muted-foreground">Total</th>

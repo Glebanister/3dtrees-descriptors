@@ -170,9 +170,13 @@ def descriptors(snapshot: str | None = None) -> pd.DataFrame:
     return pd.DataFrame(_raw(_resolve(snapshot))["descriptors"])
 
 
+METHODS = ("segmentanytree", "forestmamba", "raycloudtools")
+
+
 def _combo(methods: list[str]) -> str:
-    sat, fm = "segmentanytree" in methods, "forestmamba" in methods
-    return "both" if sat and fm else "segmentanytree" if sat else "forestmamba" if fm else "none"
+    """As the site's methodCombo: the Methods in METHODS order joined by `+`, or `none`."""
+    known = [m for m in METHODS if m in methods]
+    return "+".join(known) if known else "none"
 
 
 def load(snapshot: str | None = None) -> pd.DataFrame:

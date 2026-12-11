@@ -27,7 +27,7 @@ from pathlib import Path
 
 from descriptors.registry import definitions
 
-BUILDER = "values-1"
+BUILDER = "values-2"
 
 CATEGORY = {
     "acquisition": "Acquisition",
@@ -49,6 +49,7 @@ SAME = {"point_count"}
 # Clearer next to descriptors the base already has.
 LABEL = {"canopy_height_p95": "Canopy height p95 (canopy model)"}
 # Spread over orders of magnitude: shown on a log axis.
+MIN_VARIANT_VALUES = 10
 SKEWED = {"footprint_area_ha", "point_density_m2", "stem_density_per_ha"}
 
 
@@ -86,6 +87,10 @@ def main() -> int:
             if v["descriptor"] in defs:
                 keys.setdefault(v["key"], (v["descriptor"], v["variant"]))
     keys = dict(sorted(keys.items(), key=lambda kv: (order.index(kv[1][0]), kv[1][1])))
+    # A Method variant with values for only a handful of Datasets (RayCloudTools stem density:
+    # production has its segment diagnostics for 2) would only add empty charts and pickers.
+    ok = Counter(v["key"] for b in values.values() for v in b["values"] if v["status"] == "ok")
+    keys = {k: kv for k, kv in keys.items() if not kv[1] or ok[k] >= MIN_VARIANT_VALUES}
 
     existing = {x["id"]: x for x in data["descriptors"]}
     # A descriptor an earlier merge added is updated in place; only metadata

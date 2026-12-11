@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useSnapshotList } from '@/lib/data';
 import { fmtCount } from '@/lib/format';
-import { PLATFORM_COLOR, PLATFORMS } from '@/lib/meaning';
+import { METHOD_LABEL, METHODS, PLATFORM_COLOR, PLATFORMS } from '@/lib/meaning';
 import { KIND_LABEL, KINDS, PRESETS, sameSpec } from '@/lib/spec';
 import { KIND_ICON } from '@/pages/mine';
 import {
@@ -584,10 +584,12 @@ function FilterEditor({ rule, alone, onChange }: { rule: Extract<Rule, { type: '
           className="min-w-0 flex-1 rounded border bg-background px-1 py-px text-[11px]"
         >
           <option value="any">Any Methods</option>
-          <option value="has_segmentanytree">Has SegmentAnyTree</option>
-          <option value="has_forestmamba">Has ForestMamba</option>
-          <option value="has_raycloudtools">Has RayCloudTools</option>
-          <option value="both">Both Methods</option>
+          {METHODS.map((m) => (
+            <option key={m} value={`has_${m}`}>
+              Has {METHOD_LABEL[m]}
+            </option>
+          ))}
+          <option value="both">Two or more Methods</option>
           <option value="none">No Method output</option>
         </select>
       </div>

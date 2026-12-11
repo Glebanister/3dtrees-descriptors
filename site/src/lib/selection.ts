@@ -5,11 +5,12 @@
 import { gapOf, partOf, GAP_PARTS, type GapPart } from './agreement';
 import { getDim, inCategory, labelOf, type DimKey } from './dims';
 import { fmtValue } from './format';
-import { methodCombo, PLATFORM_LABEL } from './meaning';
+import { METHOD_LABEL, METHODS, PLATFORM_LABEL } from './meaning';
 import type { Dataset, DescriptorDef } from './types';
 
 export type LocationFilter = 'all' | 'located' | 'verified';
-export type MethodFilter = 'any' | 'has_segmentanytree' | 'has_forestmamba' | 'has_raycloudtools' | 'both' | 'none';
+/** `has_<method>`: that Method ran; `both`: two or more Methods (the name is from the two-Method site, kept for links). */
+export type MethodFilter = 'any' | `has_${string}` | 'both' | 'none';
 
 export type Rule =
   | { type: 'filter'; platforms: string[]; location: LocationFilter; methods: MethodFilter }
@@ -66,12 +67,10 @@ export function matches(rule: Rule, d: Dataset): boolean {
       if (rule.platforms.length && !rule.platforms.includes(d.platform)) return false;
       if (rule.location === 'verified' && d.location_tier !== 'crs_verified_core') return false;
       if (rule.location === 'located' && d.location_tier === 'no_location') return false;
-      const combo = methodCombo(d.methods);
-      if (rule.methods === 'both' && combo !== 'both') return false;
-      if (rule.methods === 'none' && combo !== 'none') return false;
-      if (rule.methods === 'has_segmentanytree' && !d.methods.includes('segmentanytree')) return false;
-      if (rule.methods === 'has_forestmamba' && !d.methods.includes('forestmamba')) return false;
-      if (rule.methods === 'has_raycloudtools' && !d.methods.includes('raycloudtools')) return false;
+      const ran = METHODS.filter((m) => d.methods.includes(m)).length;
+      if (rule.methods === 'both' && ran < 2) return false;
+      if (rule.methods === 'none' && ran > 0) return false;
+      if (rule.methods.startsWith('has_') && !d.methods.includes(rule.methods.slice(4))) return false;
       return true;
     }
     case 'cats': {
@@ -132,13 +131,11 @@ const LOCATION_TEXT: Record<LocationFilter, string> = {
   located: 'located',
   verified: 'verified location',
 };
-const METHOD_TEXT: Record<MethodFilter, string> = {
+const METHOD_TEXT: Record<string, string> = {
   any: '',
-  has_segmentanytree: 'has SegmentAnyTree',
-  has_forestmamba: 'has ForestMamba',
-  has_raycloudtools: 'has RayCloudTools',
-  both: 'both Methods',
+  both: 'two or more Methods',
   none: 'no Method output',
+  ...Object.fromEntries(METHODS.map((m) => [`has_${m}`, `has ${METHOD_LABEL[m]}`])),
 };
 
 /** One line saying what a step keeps. */
@@ -148,7 +145,7 @@ export function describe(rule: Rule, descriptors: DescriptorDef[]): string {
       const parts = [
         rule.platforms.length ? rule.platforms.map((p) => p).join(' or ') : '',
         LOCATION_TEXT[rule.location],
-        METHOD_TEXT[rule.methods],
+        METHOD_TEXT[rule.methods] ?? rule.methods,
       ].filter(Boolean);
       return parts.length ? parts.join(' · ') : 'All Datasets';
     }

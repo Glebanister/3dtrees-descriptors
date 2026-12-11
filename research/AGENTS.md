@@ -20,10 +20,11 @@ vocabulary, `../descriptors/vocabulary/vocabulary.yaml`):
   vehicle, SLAM; in between), `unknown`. Platforms differ by orders of magnitude in point
   density and area, so almost every comparison must be **within a platform**, or say why not.
 - **Methods** make products from a Dataset: **SegmentAnyTree** and **ForestMamba** split the
-  points into tree instances and semantic classes (ground, wood, leaf); RayCloudTools builds
-  tree models; 3Dtrees Raster makes terrain, surface and canopy height models and voxel
-  counts. Capitalise Method names. Two Methods on the same points can disagree: that is a
-  research topic, not an error.
+  points into tree instances and semantic classes (ground, wood, leaf); **RayCloudTools** also
+  splits trees and builds tree models (tree metrics: height, DBH, crown); 3Dtrees Raster makes
+  terrain, surface and canopy height models and voxel counts. Capitalise Method names. Up to
+  three Methods ran on a Dataset (`methods`); never assume two. Methods on the same points can
+  disagree: that is a research topic, not an error.
 - **Products** (`product_types`): tree-instances, semantic-classes, species, terrain-model,
   surface-model, canopy-height-model, voxel-counts, tree-models, tree-metrics, overview-images,
   tree-inventory and plot-inventory (field measurements, the closest thing to ground truth).
@@ -56,7 +57,8 @@ multi-file and newer Datasets are missing). Say so when it matters.
 - one column per **descriptor**, named by its id; `kit.descriptors()` lists them with
   label, unit, basis and whether they are skewed;
 - `status`: a dict per Dataset, why a descriptor is missing (`not_applicable: …`);
-- derived: `method_combo` (both / segmentanytree / forestmamba / none), `audit`, `year`.
+- derived: `method_combo` (the Methods joined by `+` in the order segmentanytree, forestmamba,
+  raycloudtools, e.g. `segmentanytree+forestmamba`, or `none`), `audit`, `year`.
 
 Descriptors so far and their caveats:
 
@@ -67,7 +69,13 @@ Descriptors so far and their caveats:
   points or a wrong height datum, not tall trees.
 - `tree_count[<method>]`, `stem_density_per_ha[<method>]`: from a Method's tree instances;
   missing when the Dataset has no output of that Method. Stem density uses the bounding-box
-  area, so it inherits its error.
+  area, so it inherits its error. No RayCloudTools tree count or stem density yet.
+- `tree_match_f1[<a>-<b>]`: tree-matching F1 of one pair of Methods (IoU > 0.5), derived
+  exactly from the per-Method means `agreement_with_others[<method>]`. Use the pair, not the
+  mean: with three Methods the mean mixes two pairs.
+- `tree_model_density_per_ha`, `tree_height_median_m`, `tree_height_p95_m`, `tree_dbh_median_cm`,
+  `tree_dbh_p95_cm`, `crown_radius_median_m` `[raycloudtools]`: from RayCloudTools tree metrics,
+  trees at least 2 m tall, no tree checks.
 - `canopy_occlusion_percent`, `understory_occlusion_percent`: audit estimates in 5% steps.
 - Coming from the descriptor library (`../descriptors`, computed on geos): canopy height
   p95, canopy cover, vertical complexity, slope, data holes, footprint area, Method

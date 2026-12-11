@@ -3,9 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Shuffle } from 'lucide-react';
 import { useSnapshotList } from '@/lib/data';
 import { fmtCompact, fmtCount, pct } from '@/lib/format';
-import { methodCombo } from '@/lib/meaning';
+import { METHODS } from '@/lib/meaning';
 import { findOutliers } from '@/lib/quality';
-import { KIND_LABEL, PRESETS } from '@/lib/spec';
+import { AGREEMENT, KIND_LABEL, PRESETS } from '@/lib/spec';
 import { AddView, KIND_ICON } from './mine';
 import { useExplore } from '@/state/explore';
 import { ourShares, worldShares } from '@/lib/world';
@@ -22,7 +22,7 @@ export function HomePage() {
   const stats = useMemo(() => {
     const points = all.reduce((a, d) => a + (d.values.point_count ?? 0), 0);
     const tls = all.filter((d) => d.platform === 'TLS').length;
-    const both = all.filter((d) => methodCombo(d.methods) === 'both').length;
+    const both = all.filter((d) => METHODS.filter((m) => d.methods.includes(m)).length >= 2).length;
     const noLoc = all.filter((d) => d.location_tier === 'no_location').length;
     const approx = all.filter((d) => d.location_tier === 'location_only').length;
     const { outliers } = findOutliers(all, descriptors);
@@ -90,7 +90,7 @@ export function HomePage() {
   const suspect = all.filter((d) => d.reference?.location_check === 'suspect').length;
   const checked = all.filter((d) => d.reference?.location_check).length;
   const f1 = all
-    .map((d) => d.values['agreement_with_others[segmentanytree]'])
+    .map((d) => d.values[AGREEMENT])
     .filter((v): v is number => v != null)
     .sort((x, y) => x - y);
 

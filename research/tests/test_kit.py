@@ -79,7 +79,7 @@ def _site_specs() -> list[dict]:
     out = []
     src = SPEC_TS.read_text()
     # Constants the examples use, e.g. `const AGREEMENT = '...'`.
-    consts = dict(re.findall(r"^const ([A-Z_]+) = ('[^']*');", src, re.M))
+    consts = dict(re.findall(r"^(?:export )?const ([A-Z_]+) = ('[^']*');", src, re.M))
     for lit in re.findall(r"spec: (\{ kind: [^}]*\})", src):
         lit = re.sub(r"(:\s*)([A-Z_]+)\b", lambda m: m[1] + consts.get(m[2], m[2]), lit)
         # Quote keys only: values such as 'ref:biome' hold colons too.

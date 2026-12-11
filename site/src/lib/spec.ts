@@ -45,7 +45,8 @@ export interface Preset {
   spec: ChartSpec;
 }
 
-const AGREEMENT = 'agreement_with_others[segmentanytree]';
+/** Tree-matching F1 between SegmentAnyTree and ForestMamba: the pair most Datasets have. */
+export const AGREEMENT = 'tree_match_f1[segmentanytree-forestmamba]';
 
 export const PRESETS: Preset[] = [
   {
@@ -62,8 +63,8 @@ export const PRESETS: Preset[] = [
     id: 'platform-methods',
     short: 'Platform × Method outputs',
     title: 'Which platforms have Method outputs?',
-    howToRead: 'Each cell counts Datasets of one platform with both, one or no Method outputs.',
-    example: 'Only Datasets with both Methods can be compared tree by tree. A near-empty MLS “Both” cell means any Method comparison says nothing about mobile scans.',
+    howToRead: 'Each cell counts Datasets of one platform with one combination of Method outputs.',
+    example: 'Only Datasets with two or more Methods can be compared tree by tree. A near-empty MLS column for a combination means that Method comparison says nothing about mobile scans.',
     spec: { kind: 'matrix', rows: 'platform', cols: 'methods', measure: 'count' },
   },
   {
@@ -120,7 +121,7 @@ export const PRESETS: Preset[] = [
       'If the Methods count about as many trees per hectare but the F1 sits near 0.5, they agree on how many trees there are, not on which points belong to which tree. Tree-level descriptors then depend on the Method you pick.',
     try: ['Select F1 below 0.3: which platforms and campaigns are they?', 'Compare with the stem-density scatter: do the low-F1 Datasets also disagree on counts?'],
     hot: 7,
-    spec: { kind: 'histogram', descriptor: 'agreement_with_others[segmentanytree]', color: 'platform', facet: null, log: false, bins: 20 },
+    spec: { kind: 'histogram', descriptor: AGREEMENT, color: 'platform', facet: null, log: false, bins: 20 },
   },
   {
     id: 'agreement-platform',
@@ -136,7 +137,7 @@ export const PRESETS: Preset[] = [
     id: 'agreement-density',
     short: 'Agreement vs point density',
     title: 'Do the Methods agree more on denser scans?',
-    howToRead: 'Each dot is a Dataset: point density per square metre of footprint (log axis) against tree-matching F1 between the two Methods.',
+    howToRead: 'Each dot is a Dataset: point density per square metre of footprint (log axis) against tree-matching F1 between SegmentAnyTree and ForestMamba.',
     example:
       'If F1 climbs from about 0.3 below 100 pts/m² to about 0.7 above 5,000, disagreement is mostly a sparse-data problem. A flat cloud means density does not explain it: look at canopy height or forest type instead.',
     try: ['Set X to canopy height p95: do the Methods struggle in tall forest?', 'Set X to stem density: do crowded plots agree less?'],
@@ -164,14 +165,14 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'rct-agreement',
-    short: 'Agreement: RayCloudTools vs SegmentAnyTree',
-    title: 'Does RayCloudTools find the same trees as the learned Methods?',
+    short: 'Agreement: is RayCloudTools as close as ForestMamba?',
+    title: 'Does RayCloudTools find SegmentAnyTree’s trees as well as ForestMamba does?',
     howToRead:
-      'Each dot is a Dataset: mean tree-matching F1 of RayCloudTools’ trees against the other Methods (x) and of SegmentAnyTree’s (y). Points on the dashed line agree equally well with the rest.',
+      'Each dot is a Dataset with all three Methods: tree-matching F1 of SegmentAnyTree against RayCloudTools (x) and against ForestMamba (y). Points on the dashed line: both match SegmentAnyTree equally well.',
     example:
-      'Dots above the line are Datasets where SegmentAnyTree and ForestMamba agree with each other but RayCloudTools goes its own way, often sparse drone scans where a geometric tree model has little to work with.',
-    try: ['Colour by platform: is RayCloudTools closer to the others on TLS?', 'Select the dots near 0 on x: what do the Datasets look like?'],
-    spec: { kind: 'scatter', x: 'agreement_with_others[raycloudtools]', y: 'agreement_with_others[segmentanytree]', color: 'platform', logX: false, logY: false, diagonal: true },
+      'Dots above the line are Datasets where the two learned Methods agree with each other but RayCloudTools cuts the trees its own way, often sparse drone scans where a geometric tree model has little to work with.',
+    try: ['Use the pair arrows to see ForestMamba vs RayCloudTools too', 'Select the dots near 0 on x: what do the Datasets look like?'],
+    spec: { kind: 'scatter', x: 'tree_match_f1[segmentanytree-raycloudtools]', y: AGREEMENT, color: 'platform', logX: false, logY: false, diagonal: true },
   },
   {
     id: 'rct-density',
@@ -221,7 +222,7 @@ export const PRESETS: Preset[] = [
     short: 'Tree count ratio vs F1',
     title: 'Do the Methods agree on how many trees, or on which trees?',
     howToRead:
-      'Each dot is a Dataset: tree-matching F1 between the Methods against the ratio of their tree counts (log axis). The dashed line is 1×, the same count.',
+      'Each dot is a Dataset: tree-matching F1 between SegmentAnyTree and ForestMamba against the ratio of their tree counts (log axis). The dashed line is 1×, the same count.',
     example:
       'Dots near 1× with a low F1 count the same number of trees but cut them differently: merges and splits cancel out. Dots far from 1× with a low F1 are where one Method merges or splits trees outright.',
     try: ['Select near 1× with F1 below 0.5: are they one platform?', 'Set X to point density: do the hidden disagreements happen on sparse scans?'],
@@ -267,22 +268,22 @@ export const PRESETS: Preset[] = [
     id: 'agreement-biome',
     short: 'Method agreement per biome',
     title: 'In which forest kinds do the Methods disagree?',
-    howToRead: 'Datasets with both Methods, per biome, split into five equal-sized bins of tree-matching F1 (SegmentAnyTree vs ForestMamba). Each bar sums to 100%.',
+    howToRead: 'Datasets with SegmentAnyTree and ForestMamba, per biome, split into five equal-sized bins of tree-matching F1 (SegmentAnyTree vs ForestMamba). Each bar sums to 100%.',
     example:
       'If boreal bars are mostly the top F1 bins while tropical ones are mostly the bottom bin, disagreement is a forest-kind problem, not just noise: tree descriptors there depend on the Method.',
     try: [
       '⌘-click the yellow parts (lowest F1) to pick them for selection A, then open Biome × canopy height gaps and rank against A.',
       'Switch the rows to platform: is it the forest or the scanner?',
     ],
-    spec: { kind: 'bars', rows: 'ref:biome', color: 'bin:agreement_with_others[segmentanytree]', measure: 'count', normalize: true, top: 15 },
+    spec: { kind: 'bars', rows: 'ref:biome', color: 'bin:tree_match_f1[segmentanytree-forestmamba]', measure: 'count', normalize: true, top: 15 },
   },
   {
     id: 'methods',
     short: 'Method outputs per platform',
     title: 'Which Datasets have Method outputs?',
-    howToRead: 'Per platform: Datasets with both Methods, one of them, or none. Bars are shares of the platform.',
+    howToRead: 'Per platform: which combination of Methods each Dataset has, from all of them to none. Bars are shares of the platform.',
     example:
-      'Only Datasets with both Methods can be compared tree by tree. If MLS has almost none, any claim about how the Methods differ says nothing about mobile scans.',
+      'Only Datasets with two or more Methods can be compared tree by tree. If MLS has almost none, any claim about how the Methods differ says nothing about mobile scans.',
     spec: { kind: 'bars', rows: 'platform', color: 'methods', measure: 'count', normalize: true, top: 20 },
   },
   {
@@ -325,7 +326,7 @@ export const PRESETS: Preset[] = [
     short: 'Where, by Method outputs',
     title: 'Where can the Methods be compared?',
     howToRead: 'Located Datasets coloured by which Method outputs they have.',
-    example: 'If “Both Methods” points sit only in Europe, a Method comparison tells you nothing about tropical forest.',
+    example: 'If the points with all three Methods sit only in Europe, a three-way comparison tells you nothing about tropical forest.',
     spec: { kind: 'map', color: 'methods' },
   },
   {
@@ -654,7 +655,8 @@ export function scatterPairs(descriptors: (Named & { unit: string; skewed: boole
     for (let i = 0; i < ids.length; i++)
       for (let j = i + 1; j < ids.length; j++) {
         const base = byId.get(ids[i])!.label.replace(/\s*\([^)]*\)$/, '');
-        const name = (id: string) => /\(([^)]*)\)$/.exec(byId.get(id)!.label)?.[1] ?? variant(id)![2];
+        // A pair's own label names two Methods (`A vs B`): shown as `A–B`, so the chart label reads clearly.
+        const name = (id: string) => (/\(([^)]*)\)$/.exec(byId.get(id)!.label)?.[1] ?? variant(id)![2]).replace(' vs ', '–');
         out.push(make(ids[i], ids[j], `${base}: ${name(ids[j])} vs ${name(ids[i])}`, 'Method vs Method'));
       }
   for (const [x, y, l] of OWN_PAIRS) out.push(make(x, y, l, 'Ours vs ours'));

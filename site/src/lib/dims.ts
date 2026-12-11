@@ -7,6 +7,13 @@ import {
   LOCATION_LABEL,
   METHOD_COMBO_COLOR,
   METHOD_COMBO_LABEL,
+  METHOD_COMBO_SHORT,
+  METHOD_SHORT,
+  METHOD_COMBOS,
+  METHOD_COLOR,
+  METHOD_LABEL,
+  METHODS,
+  legacyComboMatches,
   methodCombo,
   PLATFORM_COLOR,
   PLATFORM_LABEL,
@@ -27,6 +34,8 @@ export interface Dim {
   missing: string;
   order?: string[];
   labels?: Record<string, string>;
+  /** Short labels for narrow places (table column headers), the full label in the tooltip. */
+  short?: Record<string, string>;
   colors?: Record<string, string>;
   /** Ordered values (bins): colour with a sequential palette. */
   sequential?: boolean;
@@ -140,9 +149,22 @@ const BASE: Record<string, Base> = {
     group: 'Methods and audit',
     of: (d) => [methodCombo(d.methods)],
     missing: 'unknown',
-    order: ['both', 'segmentanytree', 'forestmamba', 'none'],
+    order: METHOD_COMBOS,
     labels: METHOD_COMBO_LABEL,
+    short: METHOD_COMBO_SHORT,
     colors: METHOD_COMBO_COLOR,
+    help: 'Which combination of Methods made tree instances for the Dataset.',
+  },
+  method: {
+    label: 'Method',
+    group: 'Methods and audit',
+    of: (d) => METHODS.filter((m) => d.methods.includes(m)),
+    missing: 'without Method output',
+    order: [...METHODS],
+    labels: METHOD_LABEL,
+    short: METHOD_SHORT,
+    colors: METHOD_COLOR,
+    help: 'Each Method that made tree instances; a Dataset with several Methods counts once for each.',
   },
   audit_grade: {
     label: 'Audit grade',
@@ -297,6 +319,10 @@ export function inCategory(key: DimKey, value: string, d: Dataset): boolean {
     const r = parseBin(value);
     const v = d.values[key.slice(4)];
     return !!r && v != null && v >= r[0] && v <= r[1];
+  }
+  if (key === 'methods') {
+    const legacy = legacyComboMatches(value, d.methods);
+    if (legacy !== null) return legacy;
   }
   return dim.of(d).includes(value);
 }

@@ -32,6 +32,7 @@ DIMS: dict[str, tuple[str, str, bool]] = {
     "deliveries": ("deliveries", "Deliveries", True),
     "package": ("package", "geos package", False),
     "methods": ("method_combo", "Method outputs", False),
+    "method": ("methods", "Method", True),
     "audit_grade": ("audit", "Audit grade", False),
     "tag": ("tags", "Audit tag", True),
     "location_check": ("location_check", "Location check (LiDAR vs map height)", False),
@@ -109,6 +110,8 @@ def in_category(df: pd.DataFrame, key: str, value: str) -> pd.Series:
         return (v >= lo) & ((v < hi) | ((hi >= vmax) & (v <= hi)))
     if key.startswith(REF):
         return dim_column(df, key) == value
+    if key == "methods" and value == "both":  # old links: SegmentAnyTree and ForestMamba
+        return df["methods"].apply(lambda xs: "segmentanytree" in xs and "forestmamba" in xs)
     col, _, is_list = DIMS[key]
     if is_list:
         return df[col].apply(lambda xs: value in xs)

@@ -5,7 +5,11 @@ Run after `merge_values.py`:
 
     python3 snapshots/derive.py --snapshots data/snapshots --base current
 
-Today: how far the two Methods' tree counts are apart, as a ratio (not a difference: the gap
+Tree-matching F1 per pair of Methods, from each Method's mean F1 against the others
+(`agreement_with_others[<method>]`): with two Methods the pair's F1 is that mean; with three,
+F1(a,b) = mean(a) + mean(b) - mean(c), exactly. More Methods cannot be solved this way.
+
+How far SegmentAnyTree's and ForestMamba's tree counts are apart, as a ratio (not a difference: the gap
 should not grow with plot size, and both Methods see the same trees, so there is no sampling
 noise to test against). One tree is added to each count, so 11 vs 10 trees reads as about
 1.1× and a Dataset where one Method found nothing still gets a value.
@@ -23,10 +27,37 @@ import json
 import shutil
 from pathlib import Path
 
-BUILDER = "derive-3"
+BUILDER = "derive-4"
 
 A, B = "segmentanytree", "forestmamba"
 COUNT = "tree_count[{}]"
+MEAN_F1 = "agreement_with_others[{}]"
+# Display order of the Methods, as on the site.
+METHODS = ("segmentanytree", "forestmamba", "raycloudtools")
+NAME = {"segmentanytree": "SegmentAnyTree", "forestmamba": "ForestMamba", "raycloudtools": "RayCloudTools"}
+PAIRS = [(a, b) for i, a in enumerate(METHODS) for b in METHODS[i + 1 :]]
+
+
+def pair_id(a: str, b: str) -> str:
+    return f"tree_match_f1[{a}-{b}]"
+
+
+PAIR_DEFS = [
+    {
+        "id": pair_id(a, b),
+        "label": f"Tree-matching F1 ({NAME[a]} vs {NAME[b]})",
+        "unit": "F1",
+        "basis": "method",
+        "category": "Method agreement",
+        "skewed": False,
+        "computed": True,
+        "description": (
+            f"How many trees {NAME[a]} and {NAME[b]} share on the same points: two trees match when "
+            "their points overlap by more than half of their union. 1 = the same trees; 0 = none in common."
+        ),
+    }
+    for a, b in PAIRS
+]
 
 DERIVED = [
     {
@@ -47,11 +78,24 @@ DERIVED = [
 ]
 
 
+def pair_f1(values: dict) -> dict[str, float | None]:
+    means = {m: values.get(MEAN_F1.format(m)) for m in METHODS}
+    have = [m for m in METHODS if means[m] is not None]
+    out: dict[str, float | None] = {pair_id(a, b): None for a, b in PAIRS}
+    if len(have) == 2:
+        out[pair_id(*have)] = round(means[have[0]], 4)
+    elif len(have) == 3:
+        for a, b in PAIRS:
+            (c,) = [m for m in have if m not in (a, b)]
+            out[pair_id(a, b)] = round(min(1.0, max(0.0, means[a] + means[b] - means[c])), 4)
+    return out
+
+
 def derive(values: dict) -> dict[str, float | None]:
+    out = pair_f1(values)
     a, b = values.get(COUNT.format(A)), values.get(COUNT.format(B))
-    if a is None or b is None:
-        return {"tree_count_ratio": None}
-    return {"tree_count_ratio": round((a + 1) / (b + 1), 4)}
+    out["tree_count_ratio"] = None if a is None or b is None else round((a + 1) / (b + 1), 4)
+    return out
 
 
 def main() -> int:
@@ -64,8 +108,8 @@ def main() -> int:
     base_manifest = json.loads((base_dir / "manifest.json").read_text())
     data = json.loads((base_dir / "datasets.json").read_text())
 
-    ids = {d["id"] for d in DERIVED}
-    data["descriptors"] = [d for d in data["descriptors"] if d["id"] not in ids] + DERIVED
+    ids = {d["id"] for d in DERIVED + PAIR_DEFS}
+    data["descriptors"] = [d for d in data["descriptors"] if d["id"] not in ids] + PAIR_DEFS + DERIVED
     got = 0
     for ds in data["datasets"]:
         status = ds.setdefault("status", {})
@@ -73,7 +117,11 @@ def main() -> int:
         ds["values"].update(new)
         for k, v in new.items():
             if v is None:
-                status[k] = "not_applicable: needs tree counts from both Methods"
+                status[k] = (
+                    "not_applicable: needs tree counts from both Methods"
+                    if k == "tree_count_ratio"
+                    else "not_applicable: needs both Methods' tree instances on the same points"
+                )
             else:
                 status.pop(k, None)
         got += new["tree_count_ratio"] is not None
@@ -92,7 +140,7 @@ def main() -> int:
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "builder": f"{base_manifest.get('builder')}+{BUILDER}",
         "base": base_manifest["id"],
-        "derived": [d["id"] for d in DERIVED],
+        "derived": [d["id"] for d in PAIR_DEFS + DERIVED],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     current = args.snapshots / "current"
@@ -100,6 +148,8 @@ def main() -> int:
         current.unlink()
     current.symlink_to(snap_id)
     print(f"{snap_id}: tree count ratio for {got} of {len(data['datasets'])} Datasets")
+    for d in PAIR_DEFS:
+        print(f"  {d['id']}: {sum(ds['values'].get(d['id']) is not None for ds in data['datasets'])}")
     return 0
 
 

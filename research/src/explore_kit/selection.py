@@ -24,12 +24,13 @@ def mask(df: pd.DataFrame, rule: dict) -> pd.Series:
         elif loc == "located":
             m &= df["location_tier"] != "no_location"
         meth = rule.get("methods", "any")
-        if meth in ("both", "none"):
-            m &= df["method_combo"] == meth
-        elif meth == "has_segmentanytree":
-            m &= df["methods"].apply(lambda x: "segmentanytree" in x)
-        elif meth == "has_forestmamba":
-            m &= df["methods"].apply(lambda x: "forestmamba" in x)
+        ran = df["methods"].apply(len)
+        if meth == "both":  # two or more Methods (name kept from the two-Method site)
+            m &= ran >= 2
+        elif meth == "none":
+            m &= ran == 0
+        elif meth.startswith("has_"):
+            m &= df["methods"].apply(lambda x: meth[4:] in x)
         return m
     if t == "cats":
         m = ~true

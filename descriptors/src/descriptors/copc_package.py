@@ -11,6 +11,12 @@ Production tables the packages lack (segment diagnostics and tile metrics,
 which stem density counts) can be added from a folder the 3dtrees CLI wrote:
 `3dtrees download <ids> --asset 'segment-diagnostics-*' --asset 'tile-metrics-*'
 -o <products>`, then `from_copc_package(directory, products=<products>)`.
+
+Production point clouds with predictions and RayCloudTools tree metrics, fetched
+from the S3 products bucket into `<predictions>/<id>/` (snapshots/fetch_s3.py),
+are added with `predictions=<predictions>`. Their clouds then replace the COPC
+file for tree agreement: they carry every production Method (RayCloudTools too)
+under the standard attribute names. Grids still come from the COPC file.
 """
 
 from __future__ import annotations
@@ -19,7 +25,7 @@ import json
 from pathlib import Path
 
 from descriptors.grids import GRIDS_VERSION, Grids, from_points
-from descriptors.inputs import DatasetInputs, ProductAsset, fingerprint
+from descriptors.inputs import INSTANCE_DIMENSIONS, DatasetInputs, ProductAsset, fingerprint
 from descriptors.model import Pending
 
 # Both statuses mean the Method's labels are in the COPC file.
@@ -54,7 +60,30 @@ def downloaded_tables(folder: Path | None) -> dict[str, tuple[ProductAsset, Path
     return found
 
 
-def from_copc_package(directory: Path, products: Path | None = None) -> DatasetInputs:
+def downloaded_predictions(folder: Path | None) -> dict[str, tuple[ProductAsset, Path]]:
+    """Production clouds with predictions and RayCloudTools tree metrics of one
+    Dataset, by asset key (the file name without its suffix)."""
+    if folder is None or not folder.is_dir():
+        return {}
+    found = {}
+    for path in sorted(folder.iterdir()):
+        key = path.name.split(".", 1)[0]
+        generation = f"file:{path.name}:{path.stat().st_size}"
+        if path.name.endswith(".part"):
+            continue
+        if key.startswith("point-cloud-with-predictions-") and path.suffix == ".laz":
+            asset = ProductAsset(key, None, None, "point-cloud-with-predictions", generation)
+        elif key.startswith("tree-metrics-raycloudtools") and path.suffix == ".txt":
+            asset = ProductAsset(key, "tree-metrics", "raycloudtools", None, generation)
+        else:
+            continue
+        found[key] = (asset, path)
+    return found
+
+
+def from_copc_package(
+    directory: Path, products: Path | None = None, predictions: Path | None = None
+) -> DatasetInputs:
     meta = json.loads((directory / "metadata.json").read_text())
     copc = meta.get("copc") or {}
     cloud = directory / (copc.get("file_name") or f"{directory.name}.copc.laz")
@@ -109,6 +138,26 @@ def from_copc_package(directory: Path, products: Path | None = None) -> DatasetI
     tables = downloaded_tables(products / directory.name if products else None)
     assets.update({key: asset for key, (asset, _) in tables.items()})
 
+    tree_instances = {m: f"copc:{cloud_id}:{attributes[m]}" for m in methods}
+    extra = downloaded_predictions(predictions / directory.name if predictions else None)
+    clouds = [(a, p) for a, p in extra.values() if a.delivery]
+    if clouds:
+        import laspy
+
+        # Agreement reads the production clouds instead of the COPC file.
+        assets[CLOUD_KEY] = ProductAsset(CLOUD_KEY, None, None, None, f"copc:{cloud_id}")
+        attributes, generations = {}, {}
+        for asset, path in clouds:
+            with laspy.open(path) as reader:
+                names = set(reader.header.point_format.dimension_names)
+            for m, dim in INSTANCE_DIMENSIONS.items():
+                if dim in names and m != "contributor":
+                    attributes[m] = dim
+                    generations.setdefault(m, []).append(f"{asset.generation_id}:{dim}")
+        tree_instances = {m: ",".join(g) for m, g in generations.items()}
+    assets.update({key: asset for key, (asset, _) in extra.items()})
+    tables = {**tables, **extra}
+
     def grids() -> Grids:
         # Computed once, on first use; `inputs.cache["grids"]` then says how.
         if "grids" not in inputs.cache:
@@ -143,7 +192,7 @@ def from_copc_package(directory: Path, products: Path | None = None) -> DatasetI
         location_areas=None,
         location_areas_pending=location is not None,
         assets=assets,
-        tree_instances={m: f"copc:{cloud_id}:{attributes[m]}" for m in methods},
+        tree_instances=tree_instances,
         opener=opener,
         rasters=rasters,
         instance_dimensions=attributes,

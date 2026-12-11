@@ -203,6 +203,30 @@ descriptors:
     label: Agreement with other Methods
     basis: method
     status: planned
+  tree_model_density_per_ha:
+    label: Tree density (tree models)
+    basis: method
+    status: planned
+  tree_height_median_m:
+    label: Tree height, median (tree models)
+    basis: method
+    status: planned
+  tree_height_p95_m:
+    label: Tree height p95 (tree models)
+    basis: method
+    status: planned
+  tree_dbh_median_cm:
+    label: DBH, median (tree models)
+    basis: method
+    status: planned
+  tree_dbh_p95_cm:
+    label: DBH p95 (tree models)
+    basis: method
+    status: planned
+  crown_radius_median_m:
+    label: Crown radius, median (tree models)
+    basis: method
+    status: planned
 
 sources:
   derived:

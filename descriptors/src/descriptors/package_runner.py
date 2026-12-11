@@ -23,7 +23,7 @@ import traceback
 from multiprocessing import get_context
 from pathlib import Path
 
-from descriptors.copc_package import downloaded_tables, from_copc_package
+from descriptors.copc_package import downloaded_predictions, downloaded_tables, from_copc_package
 from descriptors.grids import GRIDS_VERSION
 from descriptors.registry import definitions
 from descriptors.runner import compute
@@ -40,13 +40,17 @@ def _cloud_sha(directory: Path) -> str:
     return (meta.get("copc") or {}).get("sha256") or ""
 
 
-def _tables(products: Path | None, directory: Path) -> list[str]:
-    """Generations of the downloaded tables: new ones make a Dataset stale."""
+def _tables(products: Path | None, directory: Path, predictions: Path | None = None) -> list[str]:
+    """Generations of the downloaded tables and production clouds: new ones make
+    a Dataset stale."""
     found = downloaded_tables(products / directory.name if products else None)
+    found.update(downloaded_predictions(predictions / directory.name if predictions else None))
     return sorted(f"{k}:{a.generation_id}" for k, (a, _) in found.items())
 
 
-def _up_to_date(out: Path, directory: Path, version: str, products: Path | None = None) -> bool:
+def _up_to_date(
+    out: Path, directory: Path, version: str, products: Path | None = None, predictions: Path | None = None
+) -> bool:
     if not out.exists():
         return False
     try:
@@ -56,17 +60,18 @@ def _up_to_date(out: Path, directory: Path, version: str, products: Path | None 
     return (
         done.get("code_version") == version
         and done.get("cloud_sha256") == _cloud_sha(directory)
-        and done.get("tables", []) == _tables(products, directory)
+        and done.get("tables", []) == _tables(products, directory, predictions)
     )
 
 
-def compute_one(job: tuple[str, str, str, str]) -> tuple[str, str, float]:
+def compute_one(job: tuple[str, str, str, str, str]) -> tuple[str, str, float]:
     directory, out_dir, version = Path(job[0]), Path(job[1]), job[2]
     products = Path(job[3]) if job[3] else None
+    predictions = Path(job[4]) if job[4] else None
     started = time.monotonic()
     out = out_dir / f"{directory.name}.json"
     try:
-        inputs = from_copc_package(directory, products)
+        inputs = from_copc_package(directory, products, predictions)
         values = compute(definitions(), inputs, force=True)
         g = inputs.cache.get("grids")
         info = {"cell_m": g.cell, "ground_classified": g.ground_classified, "points": g.points} if g else {}
@@ -74,7 +79,7 @@ def compute_one(job: tuple[str, str, str, str]) -> tuple[str, str, float]:
             "dataset_id": inputs.dataset_id,
             "code_version": version,
             "cloud_sha256": _cloud_sha(directory),
-            "tables": _tables(products, directory),
+            "tables": _tables(products, directory, predictions),
             "seconds": round(time.monotonic() - started, 1),
             "grids": info,
             "values": [
@@ -105,6 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 4))
     ap.add_argument("--products", type=Path, help="tables the 3dtrees CLI downloaded, <products>/<id>/")
+    ap.add_argument(
+        "--predictions", type=Path, help="production clouds and RayCloudTools tree metrics, <predictions>/<id>/"
+    )
     ap.add_argument("--ids", help="comma-separated Dataset ids (default: all)")
     ap.add_argument("--limit", type=int, help="at most this many Datasets")
     args = ap.parse_args(argv)
@@ -134,14 +142,17 @@ def main(argv: list[str] | None = None) -> int:
         except (StopIteration, OSError):
             return 0
 
-    todo = sorted((d for d in dirs if not _up_to_date(args.out / f"{d.name}.json", d, version, args.products)), key=size)
+    todo = sorted(
+        (d for d in dirs if not _up_to_date(args.out / f"{d.name}.json", d, version, args.products, args.predictions)),
+        key=size,
+    )
     if args.limit:
         todo = todo[: args.limit]
     logging.info("%d Datasets, %d to compute, code %s, %d workers", len(dirs), len(todo), version, args.workers)
 
     done = errors = 0
     with get_context("spawn").Pool(args.workers, maxtasksperchild=1) as pool:
-        for name, status, seconds in pool.imap_unordered(compute_one, [(str(d), str(args.out), version, str(args.products or "")) for d in todo]):
+        for name, status, seconds in pool.imap_unordered(compute_one, [(str(d), str(args.out), version, str(args.products or ""), str(args.predictions or "")) for d in todo]):
             done += 1
             errors += status == "error"
             logging.info("%d/%d %s %s in %.0fs", done, len(todo), name, status, seconds)

@@ -17,7 +17,7 @@ export const PLATFORM_LABEL: Record<string, string> = {
   unknown: 'Unknown platform',
 };
 
-export const METHODS = ['segmentanytree', 'forestmamba'] as const;
+export const METHODS = ['segmentanytree', 'forestmamba', 'raycloudtools'] as const;
 export const METHOD_LABEL: Record<string, string> = {
   segmentanytree: 'SegmentAnyTree',
   forestmamba: 'ForestMamba',
@@ -26,6 +26,7 @@ export const METHOD_LABEL: Record<string, string> = {
 export const METHOD_COLOR: Record<string, string> = {
   segmentanytree: '#CC79A7',
   forestmamba: '#56B4E9',
+  raycloudtools: '#D55E00',
 };
 
 

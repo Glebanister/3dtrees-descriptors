@@ -9,7 +9,7 @@ import { methodCombo, PLATFORM_LABEL } from './meaning';
 import type { Dataset, DescriptorDef } from './types';
 
 export type LocationFilter = 'all' | 'located' | 'verified';
-export type MethodFilter = 'any' | 'has_segmentanytree' | 'has_forestmamba' | 'both' | 'none';
+export type MethodFilter = 'any' | 'has_segmentanytree' | 'has_forestmamba' | 'has_raycloudtools' | 'both' | 'none';
 
 export type Rule =
   | { type: 'filter'; platforms: string[]; location: LocationFilter; methods: MethodFilter }
@@ -71,6 +71,7 @@ export function matches(rule: Rule, d: Dataset): boolean {
       if (rule.methods === 'none' && combo !== 'none') return false;
       if (rule.methods === 'has_segmentanytree' && !d.methods.includes('segmentanytree')) return false;
       if (rule.methods === 'has_forestmamba' && !d.methods.includes('forestmamba')) return false;
+      if (rule.methods === 'has_raycloudtools' && !d.methods.includes('raycloudtools')) return false;
       return true;
     }
     case 'cats': {
@@ -135,6 +136,7 @@ const METHOD_TEXT: Record<MethodFilter, string> = {
   any: '',
   has_segmentanytree: 'has SegmentAnyTree',
   has_forestmamba: 'has ForestMamba',
+  has_raycloudtools: 'has RayCloudTools',
   both: 'both Methods',
   none: 'no Method output',
 };

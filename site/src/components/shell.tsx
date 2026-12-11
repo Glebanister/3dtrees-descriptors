@@ -586,6 +586,7 @@ function FilterEditor({ rule, alone, onChange }: { rule: Extract<Rule, { type: '
           <option value="any">Any Methods</option>
           <option value="has_segmentanytree">Has SegmentAnyTree</option>
           <option value="has_forestmamba">Has ForestMamba</option>
+          <option value="has_raycloudtools">Has RayCloudTools</option>
           <option value="both">Both Methods</option>
           <option value="none">No Method output</option>
         </select>

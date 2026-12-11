@@ -1,4 +1,5 @@
 import type { Dataset } from './types';
+import { METHOD_LABEL } from './meaning';
 
 /**
  * Robust outlier rule: |value − platform median| > 5 × scaled MAD, on log values for skewed descriptors.
@@ -21,7 +22,7 @@ export function datasetWarnings(d: Dataset): string[] {
   if (d.tags.includes('low_point_density')) w.push('Tagged as low point density in the audit.');
   if (d.tags.includes('man_made_structures')) w.push('Contains man-made structures (audit tag).');
   for (const m of d.methods) {
-    if (d.values[`tree_count[${m}]`] === 0) w.push(`${m === 'segmentanytree' ? 'SegmentAnyTree' : 'ForestMamba'} found no trees.`);
+    if (d.values[`tree_count[${m}]`] === 0) w.push(`${METHOD_LABEL[m] ?? m} found no trees.`);
   }
   return w;
 }

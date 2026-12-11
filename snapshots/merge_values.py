@@ -88,7 +88,9 @@ def main() -> int:
     keys = dict(sorted(keys.items(), key=lambda kv: (order.index(kv[1][0]), kv[1][1])))
 
     existing = {x["id"]: x for x in data["descriptors"]}
-    renamed = [k for k in keys if k in existing]
+    # A descriptor an earlier merge added is updated in place; only metadata
+    # estimates under the same id are kept as `_bbox`.
+    renamed = [k for k in keys if k in existing and not existing[k].get("computed")]
     for k in renamed:
         old = existing[k]
         name, _, variant = k.partition("[")
@@ -110,7 +112,12 @@ def main() -> int:
             "computed": True,
             "description": d.description,
         })
-    data["descriptors"].extend(new_defs)
+    for d in new_defs:
+        if d["id"] in existing and existing[d["id"]].get("computed"):
+            existing[d["id"]].clear()
+            existing[d["id"]].update(d)
+        else:
+            data["descriptors"].append(d)
 
     counts: Counter = Counter()
     for ds in data["datasets"]:
@@ -122,6 +129,11 @@ def main() -> int:
                 status[new_id] = status.pop(k)
         body = values.get(str(ds["id"]))
         got = {v["key"]: v for v in body["values"]} if body else {}
+        # A Method with values from the production clouds (RayCloudTools) joins the Dataset's Methods.
+        methods = ds.setdefault("methods", [])
+        for v in got.values():
+            if v["variant"] and v["status"] == "ok" and v["variant"] not in methods and v["variant"] in METHOD:
+                methods.append(v["variant"])
         for key in keys:
             v = got.get(key)
             if v and v["status"] == "ok" and isinstance(v["value"], (int, float)) and not isinstance(v["value"], bool):

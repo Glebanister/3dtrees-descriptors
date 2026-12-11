@@ -163,6 +163,49 @@ export const PRESETS: Preset[] = [
     spec: { kind: 'agreement', a: 'tree_count[segmentanytree]', b: 'tree_count[forestmamba]', ratio: true, color: 'platform' },
   },
   {
+    id: 'rct-agreement',
+    short: 'Agreement: RayCloudTools vs SegmentAnyTree',
+    title: 'Does RayCloudTools find the same trees as the learned Methods?',
+    howToRead:
+      'Each dot is a Dataset: mean tree-matching F1 of RayCloudTools’ trees against the other Methods (x) and of SegmentAnyTree’s (y). Points on the dashed line agree equally well with the rest.',
+    example:
+      'Dots above the line are Datasets where SegmentAnyTree and ForestMamba agree with each other but RayCloudTools goes its own way, often sparse drone scans where a geometric tree model has little to work with.',
+    try: ['Colour by platform: is RayCloudTools closer to the others on TLS?', 'Select the dots near 0 on x: what do the Datasets look like?'],
+    spec: { kind: 'scatter', x: 'agreement_with_others[raycloudtools]', y: 'agreement_with_others[segmentanytree]', color: 'platform', logX: false, logY: false, diagonal: true },
+  },
+  {
+    id: 'rct-density',
+    short: 'Tree density: RayCloudTools vs SegmentAnyTree',
+    title: 'Do the tree models count as many trees as the segmentation?',
+    howToRead:
+      'Trees per hectare of footprint, on log axes: RayCloudTools’ tree models (trees of at least 2 m) against SegmentAnyTree’s stem density. Points on the dashed line agree.',
+    example:
+      'A cloud well right of the line means RayCloudTools models many small stems that SegmentAnyTree merges or drops; the tree-model count has no tree checks, so understory counts too.',
+    try: ['Colour by platform: does one platform drift off the line?'],
+    spec: { kind: 'scatter', x: 'tree_model_density_per_ha[raycloudtools]', y: 'stem_density_per_ha[segmentanytree]', color: 'platform', logX: true, logY: true, diagonal: true },
+  },
+  {
+    id: 'rct-height',
+    short: 'Tree height vs canopy height',
+    title: 'Are RayCloudTools’ tallest trees as tall as the canopy?',
+    howToRead:
+      'Each dot is a Dataset: height (mean of the two measures) against RayCloudTools’ tree height p95 minus the canopy height model’s p95, in metres. Dashed: the same height. Solid: the typical gap. Dotted: the range 95% of Datasets fall in.',
+    example:
+      'A typical gap a few metres below 0 is expected: the canopy model takes the highest point of any tree, the tree models measure each tree. Gaps of tens of metres point to broken tree models or stray points.',
+    try: ['Select the Datasets below the lower dotted line: which platforms are they?'],
+    spec: { kind: 'agreement', a: 'tree_height_p95_m[raycloudtools]', b: 'canopy_height_p95', ratio: false, color: 'platform' },
+  },
+  {
+    id: 'rct-dbh',
+    short: 'DBH per platform',
+    title: 'How thick are the trees in the tree models?',
+    howToRead: 'Median diameter at breast height of RayCloudTools’ trees (at least 2 m tall), log axis, one histogram per platform.',
+    example:
+      'If TLS peaks around 25 cm and ULS much lower or wider, stems are only modelled well where the scanner sees them from below; ULS DBH should be read with care.',
+    try: ['Switch to DBH p95: where are the big trees?', 'Select DBH above 60 cm: where on the map are they?'],
+    spec: { kind: 'histogram', descriptor: 'tree_dbh_median_cm[raycloudtools]', color: null, facet: 'platform', log: true, bins: 28 },
+  },
+  {
     id: 'canopy-agreement',
     short: 'Canopy height: LiDAR vs ETH map',
     title: 'Is our canopy height higher or lower than the world map’s?',

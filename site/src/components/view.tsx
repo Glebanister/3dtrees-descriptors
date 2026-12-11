@@ -26,7 +26,7 @@ import { saveView } from '@/lib/data';
 import { fmtCount, fmtValue, lowerFirst, plural } from '@/lib/format';
 import { findOutliers, isSkewed, MIN_GROUP } from '@/lib/quality';
 import { evaluate, type Evaluated, type Rule } from '@/lib/selection';
-import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, pairIndex, preset as findPreset, sameSpec, scatterPairs, type ChartSpec, type ScatterPair } from '@/lib/spec';
+import { autoHowToRead, autoTitle, KIND_EXAMPLE, KIND_LABEL, agreementPairs, pairIndex, preset as findPreset, sameSpec, scatterPairs, type ChartSpec, type ScatterPair } from '@/lib/spec';
 import type { Dataset, DescriptorDef } from '@/lib/types';
 import { cn, copyText } from '@/lib/utils';
 import { useExplore } from '@/state/explore';
@@ -839,7 +839,7 @@ function useViewBody(
         return { id, label: d?.label ?? id, unit: d?.unit ?? '' };
       };
       const pts = all.filter((d) => gapOf(d, spec.a, spec.b, spec.ratio) !== null);
-      const pairs = scatterPairs(descriptors).filter((p) => p.diagonal);
+      const pairs = agreementPairs(descriptors);
       return {
         chart: (
           <>
@@ -849,6 +849,7 @@ function useViewBody(
                 x={spec.b}
                 y={spec.a}
                 onGo={(p) => onSpec({ ...spec, a: p.y, b: p.x, ratio: p.logX && p.logY })}
+                custom="Not a listed pair (from an older link)"
               />
             </Steady>
             <Agreement datasets={all} sets={sets} onChoose={onChoose} onHover={onHover} marks={marks} focus={focus} a={side(spec.a)} b={side(spec.b)} ratio={spec.ratio} color={spec.color ? getDim(spec.color) : null} height={full ? 460 : 320} />
@@ -1130,18 +1131,13 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
           <CheckField label="y = x line" value={spec.diagonal} onChange={(diagonal) => onChange({ ...spec, diagonal })} />
         </>
       );
-    case 'agreement': {
-      const skewed = (id: string) => {
-        const d = descriptors.find((x) => x.id === id);
-        return d ? isSkewed(d) : spec.ratio;
-      };
+    case 'agreement':
+      // A and B come only from the pair list above the chart: two measures of one quantity.
       return (
         <>
-          <DescriptorSelect label="A" value={spec.a} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, a: v, ratio: skewed(v) })} />
           <button type="button" title="Swap A and B" aria-label="Swap A and B" className={squareBtn} onClick={() => onChange({ ...spec, a: spec.b, b: spec.a })}>
             <ArrowLeftRight className="size-4" />
           </button>
-          <DescriptorSelect label="B" value={spec.b} descriptors={descriptors} onChange={(v) => v && onChange({ ...spec, b: v })} />
           <DimSelect label="Colour" value={spec.color} allowNone="None" onChange={(color) => onChange({ ...spec, color })} />
           <Field label="Compare by">
             <select className={selectCls} value={spec.ratio ? 'ratio' : 'difference'} onChange={(e) => onChange({ ...spec, ratio: e.target.value === 'ratio' })}>
@@ -1151,7 +1147,6 @@ function Controls({ spec, descriptors, onChange }: { spec: ChartSpec; descriptor
           </Field>
         </>
       );
-    }
   }
 }
 
@@ -1163,7 +1158,7 @@ const squareBtn = 'inline-flex size-8 shrink-0 items-center justify-center round
  * Above every Scatter and Agreement: step through the common pairs (ours vs world maps, Method vs
  * Method, …) or jump to one. Any other pair, set in the settings, shows as a custom pair.
  */
-function PairBar({ pairs, x, y, onGo }: { pairs: ScatterPair[]; x: string; y: string; onGo: (p: ScatterPair) => void }) {
+function PairBar({ pairs, x, y, onGo, custom = 'Custom pair (set in the settings)' }: { pairs: ScatterPair[]; x: string; y: string; onGo: (p: ScatterPair) => void; custom?: string }) {
   if (!pairs.length) return null;
   const at = pairIndex(pairs, x, y);
   const go = onGo;
@@ -1177,7 +1172,7 @@ function PairBar({ pairs, x, y, onGo }: { pairs: ScatterPair[]; x: string; y: st
           <ChevronLeft className="size-4" />
         </button>
         <select className={cn(selectCls, 'min-w-0 max-w-80 flex-1')} value={at} aria-label="Common pairs" onChange={(e) => Number(e.target.value) >= 0 && go(pairs[Number(e.target.value)])}>
-          {at < 0 && <option value={-1}>Custom pair (set in the settings)</option>}
+          {at < 0 && <option value={-1}>{custom}</option>}
           {groups.map((g) => (
             <optgroup key={g} label={g}>
               {pairs.map((p, i) =>

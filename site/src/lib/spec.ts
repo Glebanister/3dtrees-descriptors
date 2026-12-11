@@ -536,7 +536,7 @@ interface Named {
 const lower = lowerFirst;
 
 /** A title that says what the chart shows, from its settings. */
-export function autoTitle(spec: ChartSpec, descriptors: Named[], dimLabel: (k: DimKey) => string): string {
+export function autoTitle(spec: ChartSpec, descriptors: (Named & { unit: string; skewed: boolean })[], dimLabel: (k: DimKey) => string): string {
   const descLabel = (id: string | null) => (id ? (descriptors.find((d) => d.id === id)?.label ?? id) : 'all descriptors');
   switch (spec.kind) {
     case 'matrix':
@@ -555,8 +555,14 @@ export function autoTitle(spec: ChartSpec, descriptors: Named[], dimLabel: (k: D
       return `Under-sampled ${lower(dimLabel(spec.rows).replace(/ \(map\)$/, ''))}${spec.cols ? ` × ${lower(dimLabel(spec.cols).replace(/ \(map\)$/, ''))}` : ''}${spec.measure === 'area' ? ', by area' : ''}`;
     case 'scatter':
       return `${descLabel(spec.y)} vs ${lower(descLabel(spec.x))}`;
-    case 'agreement':
-      return `Agreement: ${lower(descLabel(spec.a))} vs ${lower(descLabel(spec.b))}`;
+    case 'agreement': {
+      // The pair's short label, A first; long descriptor labels would make the header jump between pairs.
+      const p = agreementPairs(descriptors).find((q) => (q.y === spec.a && q.x === spec.b) || (q.y === spec.b && q.x === spec.a));
+      if (!p) return `Agreement: ${lower(descLabel(spec.a))} vs ${lower(descLabel(spec.b))}`;
+      if (p.y === spec.a) return `Agreement: ${p.label}`;
+      const m = /^(.*: )?(.+) vs (.+)$/.exec(p.label);
+      return `Agreement: ${m ? `${m[1] ?? ''}${m[3]} vs ${m[2]}` : p.label}`;
+    }
     case 'coverage':
       return `World forest without an analogue${spec.space === 'alphaearth' ? ', in AlphaEarth space' : ', on the map'}${spec.reach !== 'close' ? ` (${spec.reach} reach)` : ''}`;
   }
@@ -590,11 +596,8 @@ export function autoHowToRead(spec: ChartSpec, descriptors: (Named & { unit: str
       const ly = descriptors.find((x) => x.id === spec.y);
       return `One point per Dataset: ${lower(ly?.label ?? spec.y)} against ${lower(lx?.label ?? spec.x)}${spec.color ? `, coloured by ${d(spec.color)}` : ''}${spec.diagonal ? '; dashed line: equal' : ''}.`;
     }
-    case 'agreement': {
-      const la = lower(descriptors.find((x) => x.id === spec.a)?.label ?? spec.a);
-      const lb = lower(descriptors.find((x) => x.id === spec.b)?.label ?? spec.b);
-      return `One point per Dataset: the mean of ${la} and ${lb} against ${spec.ratio ? `${la} ÷ ${lb} (log axes)` : `${la} − ${lb}`}${spec.color ? `, coloured by ${d(spec.color)}` : ''}. Dashed: they agree; solid: the typical gap; dotted: 95% of Datasets.`;
-    }
+    case 'agreement':
+      return `One point per Dataset: the mean of A and B against ${spec.ratio ? 'A ÷ B (log axes)' : 'A − B'}${spec.color ? `, coloured by ${d(spec.color)}` : ''}. Dashed: they agree; solid: the typical ${spec.ratio ? 'ratio' : 'gap'}; dotted: 95% of Datasets.`;
   }
 }
 
@@ -607,6 +610,8 @@ export interface ScatterPair {
   logX: boolean;
   logY: boolean;
   diagonal: boolean;
+  /** Two measures of one quantity, in one unit: what an Agreement chart can compare. */
+  same: boolean;
 }
 
 // Our descriptor (y) against the world map read at the same place (x).
@@ -617,9 +622,16 @@ const WORLD_PAIRS: [x: string, y: string, label: string][] = [
   ['map_tree_cover', 'canopy_cover', 'Canopy cover: ours vs Hansen tree cover'],
 ];
 // Two of our own descriptors that should tell the same story.
-const OWN_PAIRS: [x: string, y: string, label: string][] = [
-  ['canopy_height_p95', 'lidar_canopy_height_p95', 'Canopy height: LiDAR vs canopy model'],
-  ['canopy_occlusion_percent', 'understory_occlusion_percent', 'Occlusion: understory vs canopy'],
+const OWN_PAIRS: [x: string, y: string, label: string, same: boolean][] = [
+  ['canopy_height_p95', 'lidar_canopy_height_p95', 'Canopy height: LiDAR vs canopy model', true],
+  ['canopy_height_p95', 'tree_height_p95_m[raycloudtools]', 'Height p95: RayCloudTools tree models vs canopy model', true],
+  ['lidar_canopy_height_p95', 'tree_height_p95_m[raycloudtools]', 'Height p95: RayCloudTools tree models vs LiDAR', true],
+  ['canopy_occlusion_percent', 'understory_occlusion_percent', 'Occlusion: understory vs canopy', false],
+];
+// One quantity from Methods whose descriptors carry different names.
+const CROSS_METHOD_PAIRS: [x: string, y: string, label: string][] = [
+  ['stem_density_per_ha[segmentanytree]', 'tree_model_density_per_ha[raycloudtools]', 'Stem density: RayCloudTools vs SegmentAnyTree'],
+  ['stem_density_per_ha[forestmamba]', 'tree_model_density_per_ha[raycloudtools]', 'Stem density: RayCloudTools vs ForestMamba'],
 ];
 
 // How well the Methods agree, against what might explain it.
@@ -638,11 +650,12 @@ const variant = (id: string) => /^(.*)\[(.+)\]$/.exec(id);
  */
 export function scatterPairs(descriptors: (Named & { unit: string; skewed: boolean })[]): ScatterPair[] {
   const byId = new Map(descriptors.map((d) => [d.id, d]));
-  const make = (x: string, y: string, label: string, group: string): ScatterPair | null => {
+  const make = (x: string, y: string, label: string, group: string, same = true): ScatterPair | null => {
     const dx = byId.get(x);
     const dy = byId.get(y);
     if (!dx || !dy) return null;
-    return { x, y, label, group, logX: dx.skewed, logY: dy.skewed, diagonal: dx.unit === dy.unit };
+    const diagonal = dx.unit === dy.unit;
+    return { x, y, label, group, logX: dx.skewed, logY: dy.skewed, diagonal, same: same && diagonal };
   };
   const out: (ScatterPair | null)[] = [];
   for (const [x, y, l] of WORLD_PAIRS) out.push(make(x, y, l, 'Ours vs world maps'));
@@ -657,16 +670,23 @@ export function scatterPairs(descriptors: (Named & { unit: string; skewed: boole
         const base = byId.get(ids[i])!.label.replace(/\s*\([^)]*\)$/, '');
         // A pair's own label names two Methods (`A vs B`): shown as `A–B`, so the chart label reads clearly.
         const name = (id: string) => (/\(([^)]*)\)$/.exec(byId.get(id)!.label)?.[1] ?? variant(id)![2]).replace(' vs ', '–');
-        out.push(make(ids[i], ids[j], `${base}: ${name(ids[j])} vs ${name(ids[i])}`, 'Method vs Method'));
+        // F1 variants score different Method pairs: related, but not one quantity measured twice.
+        out.push(make(ids[i], ids[j], `${base}: ${name(ids[j])} vs ${name(ids[i])}`, 'Method vs Method', byId.get(ids[i])!.unit !== 'F1'));
       }
-  for (const [x, y, l] of OWN_PAIRS) out.push(make(x, y, l, 'Ours vs ours'));
-  for (const [x, y, l] of AGREEMENT_PAIRS) out.push(make(x, y, l, 'Method agreement'));
+  for (const [x, y, l] of CROSS_METHOD_PAIRS) out.push(make(x, y, l, 'Method vs Method'));
+  for (const [x, y, l, same] of OWN_PAIRS) out.push(make(x, y, l, 'Ours vs ours', same));
+  for (const [x, y, l] of AGREEMENT_PAIRS) out.push(make(x, y, l, 'Method agreement', false));
   for (const d of descriptors) {
     const m = variant(d.id);
     const bbox = m ? `${m[1]}_bbox[${m[2]}]` : `${d.id}_bbox`;
     if (byId.has(bbox)) out.push(make(bbox, d.id, `${d.label}: computed vs bounding-box estimate`, 'Ours vs ours'));
   }
   return out.filter((p): p is ScatterPair => p !== null);
+}
+
+/** The pairs an Agreement chart offers: two measures of the same quantity, in the same unit. */
+export function agreementPairs(descriptors: (Named & { unit: string; skewed: boolean })[]): ScatterPair[] {
+  return scatterPairs(descriptors).filter((p) => p.same);
 }
 
 /** The pair a Scatter shows, in either orientation. */
